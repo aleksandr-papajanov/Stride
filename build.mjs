@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { modules } from './modules/index.mjs';
+import { brand } from './shared/brand.mjs';
 
 const root = new URL('./', import.meta.url);
 const read = (file) => readFile(new URL(file, root), 'utf8');
@@ -25,6 +26,7 @@ for (const page of pages) {
     `<a href="/${slug}"${page.slug === slug ? ' aria-current="page"' : ''}>${title}</a>`
   ).join('');
   const values = {
+    brand,
     title: page.title,
     heading: page.heading,
     page: page.slug,
@@ -45,5 +47,5 @@ await build({
   bundle: true,
   format: 'esm',
   target: 'es2022',
-  define: { __FORMA_ASSETS__: JSON.stringify(assets) },
+  define: { __SITE_ASSETS__: JSON.stringify(assets) },
 });

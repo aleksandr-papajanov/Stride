@@ -1,4 +1,5 @@
 import { getOwner } from './auth.mjs';
+import { brand } from './brand.mjs';
 import { journalService } from './backend/journal-service.mjs';
 import { ResourceError } from './backend/resource-error.mjs';
 
@@ -24,13 +25,13 @@ export function journalMcp({ kind, listName, listTitle, addName, addTitle, subje
   const tools = [
     {
       name: listName, title: listTitle,
-      description: 'Показывает ' + subject + ' за указанную дату из личного дневника «Форма».',
+      description: `Показывает ${subject} за указанную дату из личного дневника «${brand}».`,
       annotations: { readOnlyHint: true },
       inputSchema: objectSchema({ day: daySchema }),
     },
     {
       name: addName, title: addTitle,
-      description: 'Добавляет ' + subject + ' в личный дневник «Форма». Покажи дату, позиции, порции, калории и длительность там, где это применимо. Помечай оценочные калории и уточняй существенные пропуски. Вызывай после подтверждения пользователем. Для повтора используй тот же batch_id.',
+      description: `Добавляет ${subject} в личный дневник «${brand}». Покажи дату, позиции, порции, калории и длительность там, где это применимо. Помечай оценочные калории и уточняй существенные пропуски. Вызывай после подтверждения пользователем. Для повтора используй тот же batch_id.`,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: objectSchema({
         day: daySchema,

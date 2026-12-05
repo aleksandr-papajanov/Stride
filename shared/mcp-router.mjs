@@ -1,5 +1,6 @@
 import { headers, json } from './http.mjs';
 import { toolFailure } from './journal-mcp.mjs';
+import { serverName } from './brand.mjs';
 
 const protocolVersion = '2026-07-28';
 
@@ -19,7 +20,7 @@ export function mcpRouter(groups) {
       case 'server/discover':
         return respond({ supportedVersions: [protocolVersion], capabilities: { tools: {} } });
       case 'initialize':
-        return respond({ protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'forma', version: '1.0.0' } });
+        return respond({ protocolVersion, capabilities: { tools: {} }, serverInfo: { name: serverName, version: '1.0.0' } });
       case 'ping':
         return respond({});
       case 'tools/list':

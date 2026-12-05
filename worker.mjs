@@ -13,7 +13,7 @@ const overviewMcp = journalMcp({
   addTitle: 'Добавить записи в дневник',
 });
 const handleMcp = mcpRouter([overviewMcp, ...modules.map((module) => module.mcp)]);
-const assets = __FORMA_ASSETS__;
+const assets = __SITE_ASSETS__;
 
 export default {
   async fetch(request, env) {
