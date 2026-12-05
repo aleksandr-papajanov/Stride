@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru" class="wa-dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="{{brand}} · {{title}}">
+<title>{{brand}} · {{title}}</title>
+<link rel="stylesheet" href="/components.css">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="brand"><span aria-hidden="true">▰</span> {{brand}}</div>
+  <nav aria-label="Разделы Stride">{{navigation}}</nav>
+</header>
+<main x-data="dateView" data-api="{{api}}" data-week-kind="{{weekKind}}" data-week-unit="{{weekUnit}}" data-week-label="{{weekLabel}}" data-week-count-kind="{{weekCountKind}}" data-week-count-label="{{weekCountLabel}}">
+  <section class="hero">
+    <div><h1>{{heading}}</h1><p id="day-label" x-text="dayLabel"></p></div>
+    <div class="date-tools">
+      <wa-button id="today" appearance="outlined" :disabled="busy" @click="selectToday">Сегодня</wa-button>
+      <wa-input id="date" type="date" label="Выбранная дата" :value="day" :disabled="busy" @change="changeDay"></wa-input>
+    </div>
+  </section>
+  <section class="stats" aria-label="Итоги дня">
+    {{stats}}
+  </section>
+  <wa-callout id="status" variant="neutral" role="status" x-cloak x-show="message" x-text="message"></wa-callout>
+  <wa-button id="retry" appearance="outlined" x-cloak x-show="showRetry" @click="load">Повторить загрузку</wa-button>
+  <div class="entry-sections">
+    {{entries}}
+  </div>
+  <wa-card class="history" appearance="outlined">
+    <h2>Последние 7 дней</h2>
+    <div id="week" class="week">
+      <template x-for="tile in weekTiles" :key="tile.day">
+        <wa-button class="week-day" appearance="outlined" :aria-current="tile.current" :aria-label="tile.label" :disabled="busy" @click="selectDay(tile.day)">
+          <span class="week-tile" aria-hidden="true">
+            <span class="track"><span class="bar" :style="tile.height"></span></span>
+            <span x-text="tile.shortDate"></span>
+            <span x-text="tile.amount"></span>
+          </span>
+        </wa-button>
+      </template>
+    </div>
+    <p id="week-summary" x-text="weekSummary"></p>
+  </wa-card>
+  <wa-dialog label="Удалить запись?" x-ref="deleteDialog" @wa-hide="guardDeleteDialog" @wa-after-hide="clearDeletion">
+    <p class="delete-name" x-text="deleteName"></p>
+    <wa-callout variant="danger" role="alert" x-cloak x-show="deleteError" x-text="deleteError"></wa-callout>
+    <wa-button slot="footer" appearance="outlined" autofocus :disabled="busy" @click="closeDeleteDialog">Отмена</wa-button>
+    <wa-button slot="footer" variant="danger" :loading="busy" :disabled="busy" @click="confirmDelete">Удалить</wa-button>
+  </wa-dialog>
+  <footer>Записи доступны на устройствах, где ты вошёл в тот же аккаунт ChatGPT.</footer>
+</main>
+</body>
+</html>

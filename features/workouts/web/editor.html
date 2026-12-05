@@ -1,0 +1,24 @@
+<wa-card class="entry-card" appearance="outlined" x-data="entryEditor" data-kind="{{kind}}" data-api="{{api}}" data-add="Добавить тренировку" data-empty="Пока нет тренировок" data-unit="мин" @entry-deleted.window="resetDeletedEntry">
+  <h2>Тренировки</h2>
+  <form @submit.prevent="save">
+    <wa-input name="name" label="Вид тренировки" placeholder="Например, силовая" maxlength="{{nameMaxLength}}" required
+      x-ref="nameInput" x-model="name" :disabled="controlsDisabled"></wa-input>
+    <wa-input name="amount" label="Длительность, мин" placeholder="45" type="number" min="{{min}}" max="{{max}}"
+      step="1" inputmode="numeric" required x-model.number="amount" :disabled="controlsDisabled"></wa-input>
+    <div class="form-actions">
+      <wa-button type="submit" variant="brand" :disabled="controlsDisabled" x-text="submitLabel">Добавить тренировку</wa-button>
+      <wa-button type="button" appearance="plain" x-cloak x-show="showCancel" :disabled="busy" @click="reset">Отмена</wa-button>
+    </div>
+  </form>
+  <ul x-cloak>
+    <li class="empty" x-show="showEmpty" x-text="emptyLabel"></li>
+    <template x-for="entry in sectionEntries" :key="entry.id">
+      <li>
+        <span class="entry-name" x-text="entry.name"></span>
+        <small x-text="amountLabel(entry.amount)"></small>
+        <wa-button size="s" appearance="plain" :disabled="busy" @click="edit(entry)">Изменить</wa-button>
+        <wa-button size="s" appearance="plain" :disabled="busy" @click="deleteEntry(entry)">Удалить</wa-button>
+      </li>
+    </template>
+  </ul>
+</wa-card>

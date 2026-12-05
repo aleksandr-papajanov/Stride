@@ -2,6 +2,11 @@
   "version": "7",
   "dialect": "sqlite",
   "entries": [
-    { "idx": 0, "version": "6", "when": 1796472000000, "tag": "0000_journal", "breakpoints": true }
+    { "idx": 0, "version": "6", "when": 1796472000000, "tag": "0000_journal", "breakpoints": true },
+    { "idx": 1, "version": "6", "when": 1796472000001, "tag": "0001_operations", "breakpoints": true },
+    { "idx": 2, "version": "6", "when": 1796472000002, "tag": "0002_feature_storage", "breakpoints": true },
+    { "idx": 3, "version": "6", "when": 1796472000003, "tag": "0003_retire_legacy_entries", "breakpoints": true },
+    { "idx": 4, "version": "6", "when": 1796472000004, "tag": "0004_rename_creation_operations", "breakpoints": true },
+    { "idx": 5, "version": "6", "when": 1796472000005, "tag": "0005_nutrition_catalog", "breakpoints": true }
   ]
 }

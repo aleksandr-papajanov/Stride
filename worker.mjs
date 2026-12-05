@@ -1,38 +1,29 @@
-import { modules } from './modules/index.mjs';
-import { headers, json } from './shared/http.mjs';
-import { journalApi } from './shared/journal-api.mjs';
-import { journalMcp } from './shared/journal-mcp.mjs';
-import { mcpRouter } from './shared/mcp-router.mjs';
+import { activityApi } from './features/overview/api.mjs';
+import { overviewTools } from './features/overview/mcp.mjs';
+import { nutritionApi } from './features/nutrition/api.mjs';
+import { productsApi, recipesApi } from './features/nutrition/catalog/api.mjs';
+import { nutritionTools } from './features/nutrition/mcp.mjs';
+import { workoutsApi } from './features/workouts/api.mjs';
+import { workoutsTools } from './features/workouts/mcp.mjs';
+import { apiRouter } from './platform/api.mjs';
+import { mcpRouter } from './platform/mcp/router.mjs';
+import { serveWeb } from './platform/web/serve.mjs';
 
-const apis = [journalApi('/api/entries'), ...modules.map((module) => module.api)];
-const overviewMcp = journalMcp({
-  subject: 'еду и тренировки',
-  listName: 'list_journal_day',
-  listTitle: 'Показать дневник за день',
-  addName: 'add_journal_entries',
-  addTitle: 'Добавить записи в дневник',
-});
-const handleMcp = mcpRouter([overviewMcp, ...modules.map((module) => module.mcp)]);
+const handleApi = apiRouter([activityApi, productsApi, recipesApi, nutritionApi, workoutsApi]);
+const handleMcp = mcpRouter([...overviewTools, ...nutritionTools, ...workoutsTools]);
 const assets = __SITE_ASSETS__;
 
 export default {
-  async fetch(request, env) {
-    const { pathname } = new URL(request.url);
-    if (pathname === '/mcp') return handleMcp(request, env.DB);
-    if (pathname.startsWith('/api/')) {
-      const api = apis.find(({ path }) => pathname === path || pathname.startsWith(path + '/'));
-      if (!api) return json({ error: 'Раздел не найден.' }, 404);
-      try {
-        return await api.handle(request, env.DB, pathname);
-      } catch {
-        return json({ error: 'База данных недоступна. Попробуй ещё раз.' }, 503);
-      }
+  fetch(request, env) {
+    const url = new URL(request.url);
+    const owner = request.headers.get('oai-authenticated-user-id');
+    if (url.pathname === '/mcp') {
+      return handleMcp(request, (path, init) => {
+        const target = new URL(path, url);
+        return handleApi(new Request(target, init), target, env.DB, owner);
+      });
     }
-    const asset = Object.hasOwn(assets, pathname) ? assets[pathname] : null;
-    if (!asset) return new Response('Not found', { status: 404, headers });
-    if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers });
-    return new Response(request.method === 'HEAD' ? null : asset.body, {
-      headers: { ...headers, 'Content-Type': asset.type },
-    });
+    if (url.pathname.startsWith('/api/')) return handleApi(request, url, env.DB, owner);
+    return serveWeb(request, assets);
   },
 };

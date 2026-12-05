@@ -1,0 +1,31 @@
+.nutrition-controls label { display: grid; gap: .3rem; }
+.nutrition-controls input:not([type=checkbox]), .nutrition-controls select, .nutrition-controls textarea {
+  width: 100%;
+  min-width: 0;
+  padding: .5rem;
+  color: inherit;
+  font: inherit;
+  background: var(--wa-color-surface-lowered);
+  border: 1px solid var(--wa-color-surface-border);
+  border-radius: .45rem;
+}
+.nutrition-controls .inline-check { display: flex; align-items: center; gap: .45rem; }
+.nutrition-controls a { color: var(--accent); }
+.nutrition-controls input:focus-visible, .nutrition-controls textarea:focus-visible, .nutrition-controls select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.nutrition-controls .nutrient-grid, .nutrition-controls .recipe-ingredient {
+  min-width: 0;
+  display: grid;
+  gap: .65rem;
+}
+.nutrition-controls .nutrient-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
+.nutrition-controls fieldset {
+  margin: 0;
+  padding: .65rem;
+  border: 1px solid var(--wa-color-surface-border);
+  border-radius: .45rem;
+}
+.nutrition-controls .entry-name small { display: block; }
+.catalog-sections { align-items: start; }
