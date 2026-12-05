@@ -1,0 +1,9 @@
+<section class="card">
+  <h2>Питание</h2>
+  <form data-kind="food" data-empty="Пока нет записей о еде" data-unit="ккал">
+    <label>Блюдо или продукт<input name="name" required maxlength="120" placeholder="Например, овсянка"></label>
+    <label>Калории, ккал<input name="amount" type="number" min="0" max="20000" required inputmode="numeric" placeholder="350"></label>
+    <button type="submit">Добавить еду</button><button type="button" class="cancel" hidden>Отмена</button>
+  </form>
+  <ul id="food-list"></ul>
+</section>

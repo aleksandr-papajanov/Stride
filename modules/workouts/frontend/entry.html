@@ -1,0 +1,9 @@
+<section class="card">
+  <h2>Тренировки</h2>
+  <form data-kind="workout" data-empty="Пока нет тренировок" data-unit="мин">
+    <label>Вид тренировки<input name="name" required maxlength="120" placeholder="Например, силовая"></label>
+    <label>Длительность, мин<input name="amount" type="number" min="1" max="1440" required inputmode="numeric" placeholder="45"></label>
+    <button type="submit">Добавить тренировку</button><button type="button" class="cancel" hidden>Отмена</button>
+  </form>
+  <ul id="workout-list"></ul>
+</section>

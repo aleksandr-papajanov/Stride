@@ -2,10 +2,12 @@ const dateInput = document.querySelector('#date');
 const status = document.querySelector('#status');
 const retry = document.querySelector('#retry');
 const forms = [...document.querySelectorAll('form')];
-const labels = {
-  food: { add: 'Добавить еду', empty: 'Пока нет записей о еде', unit: 'ккал' },
-  workout: { add: 'Добавить тренировку', empty: 'Пока нет тренировок', unit: 'мин' },
-};
+const labels = Object.fromEntries(forms.map((form) => [form.dataset.kind, {
+  add: form.querySelector('[type=submit]').textContent,
+  empty: form.dataset.empty,
+  unit: form.dataset.unit,
+}]));
+const { api, page } = document.body.dataset;
 const fullDate = new Intl.DateTimeFormat('ru', { dateStyle: 'full' });
 const shortDate = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'numeric' });
 const number = new Intl.NumberFormat('ru');
@@ -15,7 +17,7 @@ let busy = false;
 let loaded = false;
 
 async function request(path = '', options) {
-  const response = await fetch('/api/entries' + path, options);
+  const response = await fetch(api + path, options);
   const data = await response.json().catch(() => null);
   if (!response.ok || data === null) {
     throw new Error(data?.error ?? 'Не удалось связаться с дневником. Попробуй ещё раз.');
@@ -147,6 +149,8 @@ function renderList(kind, items) {
 }
 
 function renderWeek() {
+  const workoutsPage = page === 'workouts';
+  const unit = workoutsPage ? 'мин' : 'ккал';
   const week = Array.from({ length: 7 }, (_, index) => {
     const date = dateObject(day);
     date.setDate(date.getDate() - 6 + index);
@@ -154,28 +158,35 @@ function renderWeek() {
     const items = entries.filter((entry) => entry.day === value);
     return {
       date, value,
-      calories: sum(items.filter((entry) => entry.kind === 'food')),
+      amount: sum(items.filter((entry) => entry.kind === (workoutsPage ? 'workout' : 'food'))),
       workouts: items.filter((entry) => entry.kind === 'workout').length,
     };
   });
-  const max = Math.max(1, ...week.map((item) => item.calories));
+  const max = Math.max(1, ...week.map((item) => item.amount));
   document.querySelector('#week').replaceChildren(...week.map((item) => {
     const tile = button('', () => setDay(item.value));
     tile.setAttribute('aria-current', String(item.value === day));
-    tile.setAttribute('aria-label', fullDate.format(item.date) + ', ' + item.calories + ' ккал');
+    tile.setAttribute('aria-label', fullDate.format(item.date) + ', ' + item.amount + ' ' + unit);
     const track = element('span', '');
     track.className = 'track';
     const bar = element('span', '');
     bar.className = 'bar';
-    bar.style.height = (100 * item.calories / max) + '%';
+    bar.style.height = (100 * item.amount / max) + '%';
     track.append(bar);
-    tile.append(track, element('span', shortDate.format(item.date)), element('span', number.format(item.calories)));
+    tile.append(track, element('span', shortDate.format(item.date)), element('span', number.format(item.amount)));
     return tile;
   }));
   const count = week.reduce((total, item) => total + item.workouts, 0);
-  document.querySelector('#week-summary').textContent =
-    number.format(week.reduce((total, item) => total + item.calories, 0)) +
-    ' ккал из еды · Тренировки за 7 дней — ' + number.format(count);
+  const total = number.format(week.reduce((sum, item) => sum + item.amount, 0));
+  const amountLabel = total + (workoutsPage ? ' мин тренировок' : ' ккал из еды');
+  document.querySelector('#week-summary').textContent = page === 'nutrition'
+    ? amountLabel
+    : amountLabel + ' · Тренировки за 7 дней — ' + number.format(count);
+}
+
+function updateStat(id, value) {
+  const node = document.getElementById(id);
+  if (node) node.textContent = number.format(value);
 }
 
 function render() {
@@ -183,11 +194,11 @@ function render() {
   document.querySelector('#day-label').textContent = fullDate.format(dateObject(day));
   const food = entries.filter((item) => item.day === day && item.kind === 'food');
   const workouts = entries.filter((item) => item.day === day && item.kind === 'workout');
-  document.querySelector('#calories').textContent = number.format(sum(food));
-  document.querySelector('#workouts').textContent = number.format(workouts.length);
-  document.querySelector('#minutes').textContent = number.format(sum(workouts));
-  renderList('food', food);
-  renderList('workout', workouts);
+  updateStat('calories', sum(food));
+  updateStat('workouts', workouts.length);
+  updateStat('minutes', sum(workouts));
+  if (labels.food) renderList('food', food);
+  if (labels.workout) renderList('workout', workouts);
   renderWeek();
   updateControls();
 }
