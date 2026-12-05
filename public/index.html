@@ -8,28 +8,39 @@
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
 </head>
-<body data-api="{{api}}" data-page="{{page}}">
+<body>
 <header>
   <div class="brand"><span aria-hidden="true">▰</span> {{brand}}</div>
   <nav aria-label="Разделы дневника">{{navigation}}</nav>
 </header>
-<main>
+<main x-data="journal" data-api="{{api}}" data-page="{{page}}">
   <section class="hero">
-    <div><h1>{{heading}}</h1><p id="day-label"></p></div>
-    <div class="date-tools"><button type="button" id="today">Сегодня</button><input id="date" type="date" aria-label="Дата дневника" required></div>
+    <div><h1>{{heading}}</h1><p id="day-label" x-text="dayLabel"></p></div>
+    <div class="date-tools">
+      <button type="button" id="today" :disabled="busy" @click="selectToday">Сегодня</button>
+      <input id="date" type="date" aria-label="Дата дневника" required :value="day" :disabled="busy" @change="changeDay">
+    </div>
   </section>
   <section class="stats" aria-label="Итоги дня">
     {{stats}}
   </section>
-  <p id="status" role="status"></p>
-  <button type="button" id="retry" hidden>Повторить загрузку</button>
+  <p id="status" role="status" x-text="message"></p>
+  <button type="button" id="retry" x-cloak x-show="showRetry" @click="load">Повторить загрузку</button>
   <div class="journal">
     {{entries}}
   </div>
   <section class="card history">
     <h2>Последние 7 дней</h2>
-    <div id="week" class="week"></div>
-    <p id="week-summary"></p>
+    <div id="week" class="week">
+      <template x-for="tile in weekTiles" :key="tile.day">
+        <button type="button" :aria-current="tile.current" :aria-label="tile.label" :disabled="busy" @click="selectDay(tile.day)">
+          <span class="track" aria-hidden="true"><span class="bar" :style="tile.height"></span></span>
+          <span x-text="tile.shortDate"></span>
+          <span x-text="tile.amount"></span>
+        </button>
+      </template>
+    </div>
+    <p id="week-summary" x-text="weekSummary"></p>
   </section>
   <footer>Записи доступны на устройствах, где ты вошёл в тот же аккаунт ChatGPT.</footer>
 </main>

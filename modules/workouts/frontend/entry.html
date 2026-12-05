@@ -1,9 +1,10 @@
-<section class="card">
+<section class="card" x-data="entryEditor" data-kind="workout" data-add="Добавить тренировку" data-empty="Пока нет тренировок" data-unit="мин">
   <h2>Тренировки</h2>
-  <form data-kind="workout" data-empty="Пока нет тренировок" data-unit="мин">
-    <label>Вид тренировки<input name="name" required maxlength="120" placeholder="Например, силовая"></label>
-    <label>Длительность, мин<input name="amount" type="number" min="1" max="1440" required inputmode="numeric" placeholder="45"></label>
-    <button type="submit">Добавить тренировку</button><button type="button" class="cancel" hidden>Отмена</button>
+  <form @submit.prevent="save">
+    <label>Вид тренировки<input name="name" required maxlength="120" placeholder="Например, силовая" x-ref="nameInput" x-model="name" :disabled="controlsDisabled"></label>
+    <label>Длительность, мин<input name="amount" type="number" min="1" max="1440" required inputmode="numeric" placeholder="45" x-model.number="amount" :disabled="controlsDisabled"></label>
+    <button type="submit" :disabled="controlsDisabled" x-text="submitLabel">Добавить тренировку</button>
+    <button type="button" x-cloak x-show="editId" :disabled="busy" @click="reset">Отмена</button>
   </form>
-  <ul id="workout-list"></ul>
+  <!-- entry-list -->
 </section>

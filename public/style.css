@@ -9,6 +9,7 @@
   --accent: #c9fa76;
 }
 * { box-sizing: border-box; }
+[x-cloak] { display: none !important; }
 body { margin: 0; }
 header { border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; padding: 1rem max(1.25rem, calc((100% - 68rem) / 2)); gap: 1rem; color: var(--muted); }
 header nav { display: flex; flex-wrap: wrap; gap: .3rem; }

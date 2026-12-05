@@ -6,11 +6,23 @@ import { brand } from './shared/brand.mjs';
 
 const root = new URL('./', import.meta.url);
 const read = (file) => readFile(new URL(file, root), 'utf8');
-const [template, script, style] = await Promise.all(['index.html', 'app.js', 'style.css'].map((file) => read('public/' + file)));
+const [template, entryList, style, browserBuild] = await Promise.all([
+  read('public/index.html'),
+  read('public/entry-list.html'),
+  read('public/style.css'),
+  build({
+    entryPoints: [fileURLToPath(new URL('public/app.js', root))],
+    bundle: true,
+    format: 'iife',
+    target: 'es2022',
+    minify: true,
+    write: false,
+  }),
+]);
 const sections = await Promise.all(modules.map(async (module) => {
   const folder = 'modules/' + module.slug + '/frontend/';
   const [entries, stats] = await Promise.all([read(folder + 'entry.html'), read(folder + 'stats.html')]);
-  return { ...module, entries, stats };
+  return { ...module, entries: entries.replace('<!-- entry-list -->', () => entryList), stats };
 }));
 const pages = [
   { slug: '', title: 'Сводка', heading: 'Твой день', api: { path: '/api/entries' }, sections },
@@ -18,7 +30,7 @@ const pages = [
 ];
 
 const assets = {
-  '/app.js': { type: 'text/javascript; charset=utf-8', body: script },
+  '/app.js': { type: 'text/javascript; charset=utf-8', body: browserBuild.outputFiles[0].text },
   '/style.css': { type: 'text/css; charset=utf-8', body: style },
 };
 for (const page of pages) {

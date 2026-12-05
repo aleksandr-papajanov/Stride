@@ -1,246 +1,240 @@
-const dateInput = document.querySelector('#date');
-const status = document.querySelector('#status');
-const retry = document.querySelector('#retry');
-const forms = [...document.querySelectorAll('form')];
-const labels = Object.fromEntries(forms.map((form) => [form.dataset.kind, {
-  add: form.querySelector('[type=submit]').textContent,
-  empty: form.dataset.empty,
-  unit: form.dataset.unit,
-}]));
-const { api, page } = document.body.dataset;
+import Alpine from '@alpinejs/csp';
+
 const fullDate = new Intl.DateTimeFormat('ru', { dateStyle: 'full' });
 const shortDate = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'numeric' });
 const number = new Intl.NumberFormat('ru');
-let entries = [];
-let day = dateKey(new Date());
-let busy = false;
-let loaded = false;
-
-async function request(path = '', options) {
-  const response = await fetch(api + path, options);
-  const data = await response.json().catch(() => null);
-  if (!response.ok || data === null) {
-    throw new Error(data?.error ?? 'Не удалось связаться с дневником. Попробуй ещё раз.');
-  }
-  return data;
-}
-
-function updateControls() {
-  for (const form of forms) {
-    for (const control of form.elements) control.disabled = busy || !loaded;
-  }
-  for (const control of document.querySelectorAll('li button')) control.disabled = busy;
-  dateInput.disabled = busy;
-  retry.disabled = busy;
-}
-
-async function loadEntries() {
-  busy = true;
-  status.textContent = 'Загружаю записи…';
-  updateControls();
-  try {
-    entries = await request();
-    loaded = true;
-    status.textContent = '';
-  } catch (error) {
-    status.textContent = error.message;
-  } finally {
-    busy = false;
-    retry.hidden = loaded;
-    render();
-  }
-}
-
-async function mutate(method, id, item) {
-  return request('/' + id, {
-    method,
-    headers: { 'Content-Type': 'application/json', 'X-Forma-Request': '1' },
-    body: item ? JSON.stringify(item) : undefined,
-  });
-}
 
 function dateKey(date) {
   const pad = (value) => String(value).padStart(2, '0');
   return [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join('-');
 }
 
-function dateObject(value) {
-  return new Date(value + 'T12:00:00');
+function dateObject(day) {
+  return new Date(day + 'T12:00:00');
 }
 
-function setDay(value) {
-  if (busy || !value || !Number.isFinite(dateObject(value).getTime())) return;
-  day = value;
-  status.textContent = '';
-  forms.forEach(resetForm);
-  render();
+function sumAmounts(entries) {
+  return entries.reduce((total, entry) => total + entry.amount, 0);
 }
 
-function sum(items) {
-  return items.reduce((total, item) => total + item.amount, 0);
-}
+Alpine.data('journal', () => ({
+  api: '',
+  page: '',
+  entries: [],
+  day: dateKey(new Date()),
+  busy: false,
+  loaded: false,
+  message: '',
 
-function element(tag, value) {
-  const node = document.createElement(tag);
-  node.textContent = value;
-  return node;
-}
+  init() {
+    this.api = this.$el.dataset.api;
+    this.page = this.$el.dataset.page;
+    this.load();
+  },
 
-function button(value, action) {
-  const node = element('button', value);
-  node.type = 'button';
-  node.addEventListener('click', action);
-  return node;
-}
+  get controlsDisabled() {
+    return this.busy || !this.loaded;
+  },
 
-function resetForm(form) {
-  form.reset();
-  delete form.dataset.editId;
-  delete form.dataset.newId;
-  form.querySelector('[type=submit]').textContent = labels[form.dataset.kind].add;
-  form.querySelector('.cancel').hidden = true;
-}
+  get showRetry() {
+    return !this.busy && !this.loaded;
+  },
 
-function edit(item) {
-  const form = forms.find((candidate) => candidate.dataset.kind === item.kind);
-  form.dataset.editId = item.id;
-  form.elements.namedItem('name').value = item.name;
-  form.elements.namedItem('amount').value = item.amount;
-  form.querySelector('[type=submit]').textContent = 'Сохранить';
-  form.querySelector('.cancel').hidden = false;
-  form.elements.namedItem('name').focus();
-}
+  get dayLabel() {
+    return fullDate.format(dateObject(this.day));
+  },
 
-function renderList(kind, items) {
-  const list = document.querySelector('#' + kind + '-list');
-  if (!items.length) {
-    const empty = element('li', labels[kind].empty);
-    empty.className = 'empty';
-    list.replaceChildren(empty);
-    return;
-  }
-  list.replaceChildren(...items.map((item) => {
-    const row = element('li', '');
-    row.append(
-      element('span', item.name),
-      element('small', number.format(item.amount) + ' ' + labels[kind].unit),
-      button('Изменить', () => edit(item)),
-      button('Удалить', async () => {
-        if (busy) return;
-        if (!window.confirm('Удалить запись «' + item.name + '»?')) return;
-        busy = true;
-        updateControls();
-        try {
-          await mutate('DELETE', item.id);
-          entries = entries.filter((entry) => entry.id !== item.id);
-          status.textContent = 'Запись удалена.';
-          const form = forms.find((candidate) => candidate.dataset.editId === item.id);
-          if (form) resetForm(form);
-        } catch (error) {
-          status.textContent = error.message;
-        } finally {
-          busy = false;
-          render();
-        }
-      }),
-    );
-    return row;
-  }));
-}
+  get dailyEntries() {
+    return this.entries.filter((entry) => entry.day === this.day);
+  },
 
-function renderWeek() {
-  const workoutsPage = page === 'workouts';
-  const unit = workoutsPage ? 'мин' : 'ккал';
-  const week = Array.from({ length: 7 }, (_, index) => {
-    const date = dateObject(day);
-    date.setDate(date.getDate() - 6 + index);
-    const value = dateKey(date);
-    const items = entries.filter((entry) => entry.day === value);
-    return {
-      date, value,
-      amount: sum(items.filter((entry) => entry.kind === (workoutsPage ? 'workout' : 'food'))),
-      workouts: items.filter((entry) => entry.kind === 'workout').length,
-    };
-  });
-  const max = Math.max(1, ...week.map((item) => item.amount));
-  document.querySelector('#week').replaceChildren(...week.map((item) => {
-    const tile = button('', () => setDay(item.value));
-    tile.setAttribute('aria-current', String(item.value === day));
-    tile.setAttribute('aria-label', fullDate.format(item.date) + ', ' + item.amount + ' ' + unit);
-    const track = element('span', '');
-    track.className = 'track';
-    const bar = element('span', '');
-    bar.className = 'bar';
-    bar.style.height = (100 * item.amount / max) + '%';
-    track.append(bar);
-    tile.append(track, element('span', shortDate.format(item.date)), element('span', number.format(item.amount)));
-    return tile;
-  }));
-  const count = week.reduce((total, item) => total + item.workouts, 0);
-  const total = number.format(week.reduce((sum, item) => sum + item.amount, 0));
-  const amountLabel = total + (workoutsPage ? ' мин тренировок' : ' ккал из еды');
-  document.querySelector('#week-summary').textContent = page === 'nutrition'
-    ? amountLabel
-    : amountLabel + ' · Тренировки за 7 дней — ' + number.format(count);
-}
+  get dailyWorkouts() {
+    return this.dailyEntries.filter((entry) => entry.kind === 'workout');
+  },
 
-function updateStat(id, value) {
-  const node = document.getElementById(id);
-  if (node) node.textContent = number.format(value);
-}
+  get calorieLabel() {
+    return number.format(sumAmounts(this.dailyEntries.filter((entry) => entry.kind === 'food')));
+  },
 
-function render() {
-  dateInput.value = day;
-  document.querySelector('#day-label').textContent = fullDate.format(dateObject(day));
-  const food = entries.filter((item) => item.day === day && item.kind === 'food');
-  const workouts = entries.filter((item) => item.day === day && item.kind === 'workout');
-  updateStat('calories', sum(food));
-  updateStat('workouts', workouts.length);
-  updateStat('minutes', sum(workouts));
-  if (labels.food) renderList('food', food);
-  if (labels.workout) renderList('workout', workouts);
-  renderWeek();
-  updateControls();
-}
+  get workoutCountLabel() {
+    return number.format(this.dailyWorkouts.length);
+  },
 
-for (const form of forms) {
-  form.querySelector('.cancel').addEventListener('click', () => resetForm(form));
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    if (busy || !loaded) return;
-    const data = new FormData(form);
-    const name = data.get('name').trim();
+  get minutesLabel() {
+    return number.format(sumAmounts(this.dailyWorkouts));
+  },
+
+  get week() {
+    const kind = this.page === 'workouts' ? 'workout' : 'food';
+    return Array.from({ length: 7 }, (_, index) => {
+      const date = dateObject(this.day);
+      date.setDate(date.getDate() - 6 + index);
+      const day = dateKey(date);
+      const entries = this.entries.filter((entry) => entry.day === day);
+      return {
+        day,
+        date,
+        amount: sumAmounts(entries.filter((entry) => entry.kind === kind)),
+        workouts: entries.filter((entry) => entry.kind === 'workout').length,
+      };
+    });
+  },
+
+  get weekTiles() {
+    const week = this.week;
+    const max = Math.max(1, ...week.map((tile) => tile.amount));
+    const unit = this.page === 'workouts' ? 'мин' : 'ккал';
+    return week.map(({ day, date, amount }) => ({
+      day,
+      current: String(day === this.day),
+      label: fullDate.format(date) + ', ' + number.format(amount) + ' ' + unit,
+      height: 'height: ' + (100 * amount / max) + '%',
+      shortDate: shortDate.format(date),
+      amount: number.format(amount),
+    }));
+  },
+
+  get weekSummary() {
+    const week = this.week;
+    const total = number.format(sumAmounts(week));
+    const unit = this.page === 'workouts' ? ' мин тренировок' : ' ккал из еды';
+    if (this.page === 'nutrition') return total + unit;
+    const count = week.reduce((total, day) => total + day.workouts, 0);
+    return total + unit + ' · Тренировки за 7 дней — ' + number.format(count);
+  },
+
+  selectDay(value) {
+    if (this.busy || !value || !Number.isFinite(dateObject(value).getTime())) return;
+    this.day = value;
+    this.message = '';
+  },
+
+  changeDay(event) {
+    this.selectDay(event.target.value);
+    event.target.value = this.day;
+  },
+
+  selectToday() {
+    this.selectDay(dateKey(new Date()));
+  },
+
+  async request(path = '', options) {
+    const response = await fetch(this.api + path, options);
+    const data = await response.json().catch(() => null);
+    if (!response.ok || data === null) {
+      throw new Error(data?.error ?? 'Не удалось связаться с дневником. Попробуй ещё раз.');
+    }
+    return data;
+  },
+
+  async load() {
+    if (this.busy) return;
+    this.busy = true;
+    this.message = 'Загружаю записи…';
+    try {
+      this.entries = await this.request();
+      this.loaded = true;
+      this.message = '';
+    } catch (error) {
+      this.message = error.message;
+    } finally {
+      this.busy = false;
+    }
+  },
+
+  async persist(method, id, entry) {
+    this.busy = true;
+    try {
+      const saved = await this.request('/' + id, {
+        method,
+        headers: { 'Content-Type': 'application/json', 'X-Forma-Request': '1' },
+        body: entry ? JSON.stringify(entry) : undefined,
+      });
+      if (method === 'DELETE') {
+        this.entries = this.entries.filter((item) => item.id !== id);
+        this.message = 'Запись удалена.';
+      } else {
+        const index = this.entries.findIndex((item) => item.id === id);
+        if (index === -1) this.entries.push(saved);
+        else this.entries[index] = saved;
+        this.message = method === 'POST' ? 'Запись добавлена.' : 'Запись обновлена.';
+      }
+      return true;
+    } catch (error) {
+      this.message = error.message;
+      return false;
+    } finally {
+      this.busy = false;
+    }
+  },
+}));
+
+Alpine.data('entryEditor', () => ({
+  kind: '',
+  addLabel: '',
+  emptyLabel: '',
+  unit: '',
+  editId: '',
+  newId: '',
+  name: '',
+  amount: '',
+
+  init() {
+    const { kind, add, empty, unit } = this.$el.dataset;
+    this.kind = kind;
+    this.addLabel = add;
+    this.emptyLabel = empty;
+    this.unit = unit;
+    this.$watch('day', () => this.reset());
+  },
+
+  get sectionEntries() {
+    return this.dailyEntries.filter((entry) => entry.kind === this.kind);
+  },
+
+  get showEmpty() {
+    return this.loaded && this.sectionEntries.length === 0;
+  },
+
+  get submitLabel() {
+    return this.editId ? 'Сохранить' : this.addLabel;
+  },
+
+  amountLabel(amount) {
+    return number.format(amount) + ' ' + this.unit;
+  },
+
+  reset() {
+    this.editId = '';
+    this.newId = '';
+    this.name = '';
+    this.amount = '';
+  },
+
+  edit(entry) {
+    this.editId = entry.id;
+    this.name = entry.name;
+    this.amount = entry.amount;
+    this.$refs.nameInput.focus();
+  },
+
+  async remove(entry) {
+    if (this.busy || !window.confirm('Удалить запись «' + entry.name + '»?')) return;
+    if (await this.persist('DELETE', entry.id) && this.editId === entry.id) this.reset();
+  },
+
+  async save() {
+    if (this.controlsDisabled) return;
+    const name = this.name.trim();
     if (!name) {
-      status.textContent = 'Введите название.';
-      form.elements.namedItem('name').focus();
+      this.message = 'Введите название.';
+      this.$refs.nameInput.focus();
       return;
     }
-    const editId = form.dataset.editId;
-    const id = editId ?? (form.dataset.newId ??= crypto.randomUUID());
-    const item = {
-      kind: form.dataset.kind,
-      day,
-      name,
-      amount: Number(data.get('amount')),
-    };
-    busy = true;
-    updateControls();
-    try {
-      const saved = await mutate(editId ? 'PUT' : 'POST', id, item);
-      entries = editId ? entries.map((entry) => entry.id === id ? saved : entry) : [...entries, saved];
-      status.textContent = editId ? 'Запись обновлена.' : 'Запись добавлена.';
-      resetForm(form);
-    } catch (error) {
-      status.textContent = error.message;
-    } finally {
-      busy = false;
-      render();
-    }
-  });
-}
+    const id = this.editId || (this.newId ||= crypto.randomUUID());
+    const entry = { kind: this.kind, day: this.day, name, amount: Number(this.amount) };
+    if (await this.persist(this.editId ? 'PUT' : 'POST', id, entry)) this.reset();
+  },
+}));
 
-dateInput.addEventListener('change', () => setDay(dateInput.value));
-document.querySelector('#today').addEventListener('click', () => setDay(dateKey(new Date())));
-retry.addEventListener('click', loadEntries);
-render();
-loadEntries();
+Alpine.start();
