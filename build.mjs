@@ -6,12 +6,13 @@ import { brand } from './shared/brand.mjs';
 
 const root = new URL('./', import.meta.url);
 const read = (file) => readFile(new URL(file, root), 'utf8');
-const [template, entryList, style, browserBuild] = await Promise.all([
+const [template, editorTemplate, style, browserBuild] = await Promise.all([
   read('public/index.html'),
-  read('public/entry-list.html'),
+  read('public/entry-editor.html'),
   read('public/style.css'),
   build({
     entryPoints: [fileURLToPath(new URL('public/app.js', root))],
+    outdir: fileURLToPath(new URL('dist/browser/', root)),
     bundle: true,
     format: 'iife',
     target: 'es2022',
@@ -21,8 +22,10 @@ const [template, entryList, style, browserBuild] = await Promise.all([
 ]);
 const sections = await Promise.all(modules.map(async (module) => {
   const folder = 'modules/' + module.slug + '/frontend/';
-  const [entries, stats] = await Promise.all([read(folder + 'entry.html'), read(folder + 'stats.html')]);
-  return { ...module, entries: entries.replace('<!-- entry-list -->', () => entryList), stats };
+  const { editor } = await import(new URL(folder + 'editor.mjs', root));
+  const stats = await read(folder + 'stats.html');
+  const entries = editorTemplate.replace(/{{(\w+)}}/g, (_, key) => editor[key]);
+  return { ...module, entries, stats };
 }));
 const pages = [
   { slug: '', title: 'Сводка', heading: 'Твой день', api: { path: '/api/entries' }, sections },
@@ -30,7 +33,8 @@ const pages = [
 ];
 
 const assets = {
-  '/app.js': { type: 'text/javascript; charset=utf-8', body: browserBuild.outputFiles[0].text },
+  '/app.js': { type: 'text/javascript; charset=utf-8', body: browserBuild.outputFiles.find((file) => file.path.endsWith('.js')).text },
+  '/components.css': { type: 'text/css; charset=utf-8', body: browserBuild.outputFiles.find((file) => file.path.endsWith('.css')).text },
   '/style.css': { type: 'text/css; charset=utf-8', body: style },
 };
 for (const page of pages) {

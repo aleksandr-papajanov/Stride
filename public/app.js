@@ -1,4 +1,10 @@
 import Alpine from '@alpinejs/csp';
+import '@awesome.me/webawesome/dist/styles/themes/default.css';
+import '@awesome.me/webawesome/dist/components/button/button.js';
+import '@awesome.me/webawesome/dist/components/callout/callout.js';
+import '@awesome.me/webawesome/dist/components/card/card.js';
+import '@awesome.me/webawesome/dist/components/dialog/dialog.js';
+import '@awesome.me/webawesome/dist/components/input/input.js';
 
 const fullDate = new Intl.DateTimeFormat('ru', { dateStyle: 'full' });
 const shortDate = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'numeric' });
@@ -25,6 +31,8 @@ Alpine.data('journal', () => ({
   busy: false,
   loaded: false,
   message: '',
+  pendingDeletion: null,
+  deleteError: '',
 
   init() {
     this.api = this.$el.dataset.api;
@@ -38,6 +46,10 @@ Alpine.data('journal', () => ({
 
   get showRetry() {
     return !this.busy && !this.loaded;
+  },
+
+  get deleteName() {
+    return this.pendingDeletion?.name ?? '';
   },
 
   get dayLabel() {
@@ -116,6 +128,38 @@ Alpine.data('journal', () => ({
 
   selectToday() {
     this.selectDay(dateKey(new Date()));
+  },
+
+  askDelete(entry) {
+    if (this.busy) return;
+    this.pendingDeletion = entry;
+    this.deleteError = '';
+    this.$refs.deleteDialog.open = true;
+  },
+
+  closeDeleteDialog() {
+    this.$refs.deleteDialog.open = false;
+  },
+
+  guardDeleteDialog(event) {
+    if (this.busy) event.preventDefault();
+  },
+
+  clearDeletion() {
+    this.pendingDeletion = null;
+    this.deleteError = '';
+  },
+
+  async confirmDelete() {
+    const entry = this.pendingDeletion;
+    if (!entry || this.busy) return;
+    this.deleteError = '';
+    if (await this.persist('DELETE', entry.id)) {
+      this.$dispatch('entry-deleted', entry.id);
+      this.closeDeleteDialog();
+    } else {
+      this.deleteError = this.message;
+    }
   },
 
   async request(path = '', options) {
@@ -218,9 +262,8 @@ Alpine.data('entryEditor', () => ({
     this.$refs.nameInput.focus();
   },
 
-  async remove(entry) {
-    if (this.busy || !window.confirm('Удалить запись «' + entry.name + '»?')) return;
-    if (await this.persist('DELETE', entry.id) && this.editId === entry.id) this.reset();
+  resetDeletedEntry(event) {
+    if (this.editId === event.detail) this.reset();
   },
 
   async save() {
