@@ -40,6 +40,8 @@ li span { flex: 1 1 8rem; overflow-wrap: anywhere; }
 li small, li.empty { color: var(--muted); }
 li button { font-size: .875rem; padding: .38rem .55rem; }
 #status { margin: .6rem 0; }
+#retry { margin-bottom: .85rem; }
+button:disabled, input:disabled { opacity: .6; cursor: default; }
 .history { margin-top: .85rem; }
 .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .3rem; }
 .week button { display: grid; gap: .35rem; padding: .45rem .1rem; font-size: .85rem; }

@@ -1,6 +1,6 @@
-const key = 'forma-journal-v1';
 const dateInput = document.querySelector('#date');
 const status = document.querySelector('#status');
+const retry = document.querySelector('#retry');
 const forms = [...document.querySelectorAll('form')];
 const labels = {
   food: { add: 'Добавить еду', empty: 'Пока нет записей о еде', unit: 'ккал' },
@@ -9,31 +9,52 @@ const labels = {
 const fullDate = new Intl.DateTimeFormat('ru', { dateStyle: 'full' });
 const shortDate = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'numeric' });
 const number = new Intl.NumberFormat('ru');
-let entries = readEntries();
+let entries = [];
 let day = dateKey(new Date());
+let busy = false;
+let loaded = false;
 
-function readEntries() {
+async function request(path = '', options) {
+  const response = await fetch('/api/entries' + path, options);
+  const data = await response.json().catch(() => null);
+  if (!response.ok || data === null) {
+    throw new Error(data?.error ?? 'Не удалось связаться с дневником. Попробуй ещё раз.');
+  }
+  return data;
+}
+
+function updateControls() {
+  for (const form of forms) {
+    for (const control of form.elements) control.disabled = busy || !loaded;
+  }
+  for (const control of document.querySelectorAll('li button')) control.disabled = busy;
+  dateInput.disabled = busy;
+  retry.disabled = busy;
+}
+
+async function loadEntries() {
+  busy = true;
+  status.textContent = 'Загружаю записи…';
+  updateControls();
   try {
-    const saved = JSON.parse(localStorage.getItem(key) ?? '[]');
-    if (!Array.isArray(saved)) throw new Error('Invalid journal');
-    return saved;
-  } catch {
-    status.textContent = 'Не удалось прочитать сохранённые записи.';
-    return [];
+    entries = await request();
+    loaded = true;
+    status.textContent = '';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    busy = false;
+    retry.hidden = loaded;
+    render();
   }
 }
 
-function save(next, message) {
-  try {
-    localStorage.setItem(key, JSON.stringify(next));
-  } catch {
-    status.textContent = 'Не удалось сохранить запись. Проверьте настройки браузера.';
-    return false;
-  }
-  entries = next;
-  status.textContent = message;
-  render();
-  return true;
+async function mutate(method, id, item) {
+  return request('/' + id, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-Forma-Request': '1' },
+    body: item ? JSON.stringify(item) : undefined,
+  });
 }
 
 function dateKey(date) {
@@ -46,7 +67,7 @@ function dateObject(value) {
 }
 
 function setDay(value) {
-  if (!value || !Number.isFinite(dateObject(value).getTime())) return;
+  if (busy || !value || !Number.isFinite(dateObject(value).getTime())) return;
   day = value;
   status.textContent = '';
   forms.forEach(resetForm);
@@ -73,6 +94,7 @@ function button(value, action) {
 function resetForm(form) {
   form.reset();
   delete form.dataset.editId;
+  delete form.dataset.newId;
   form.querySelector('[type=submit]').textContent = labels[form.dataset.kind].add;
   form.querySelector('.cancel').hidden = true;
 }
@@ -101,11 +123,22 @@ function renderList(kind, items) {
       element('span', item.name),
       element('small', number.format(item.amount) + ' ' + labels[kind].unit),
       button('Изменить', () => edit(item)),
-      button('Удалить', () => {
+      button('Удалить', async () => {
+        if (busy) return;
         if (!window.confirm('Удалить запись «' + item.name + '»?')) return;
-        if (save(entries.filter((entry) => entry.id !== item.id), 'Запись удалена.')) {
+        busy = true;
+        updateControls();
+        try {
+          await mutate('DELETE', item.id);
+          entries = entries.filter((entry) => entry.id !== item.id);
+          status.textContent = 'Запись удалена.';
           const form = forms.find((candidate) => candidate.dataset.editId === item.id);
           if (form) resetForm(form);
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          busy = false;
+          render();
         }
       }),
     );
@@ -156,12 +189,14 @@ function render() {
   renderList('food', food);
   renderList('workout', workouts);
   renderWeek();
+  updateControls();
 }
 
 for (const form of forms) {
   form.querySelector('.cancel').addEventListener('click', () => resetForm(form));
-  form.addEventListener('submit', (event) => {
+  form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (busy || !loaded) return;
     const data = new FormData(form);
     const name = data.get('name').trim();
     if (!name) {
@@ -170,24 +205,31 @@ for (const form of forms) {
       return;
     }
     const editId = form.dataset.editId;
+    const id = editId ?? (form.dataset.newId ??= crypto.randomUUID());
     const item = {
-      id: editId ?? crypto.randomUUID(),
       kind: form.dataset.kind,
       day,
       name,
       amount: Number(data.get('amount')),
     };
-    const next = editId ? entries.map((entry) => entry.id === editId ? item : entry) : [...entries, item];
-    if (save(next, editId ? 'Запись обновлена.' : 'Запись добавлена.')) resetForm(form);
+    busy = true;
+    updateControls();
+    try {
+      const saved = await mutate(editId ? 'PUT' : 'POST', id, item);
+      entries = editId ? entries.map((entry) => entry.id === id ? saved : entry) : [...entries, saved];
+      status.textContent = editId ? 'Запись обновлена.' : 'Запись добавлена.';
+      resetForm(form);
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      busy = false;
+      render();
+    }
   });
 }
 
 dateInput.addEventListener('change', () => setDay(dateInput.value));
 document.querySelector('#today').addEventListener('click', () => setDay(dateKey(new Date())));
-window.addEventListener('storage', (event) => {
-  if (event.key !== key && event.key !== null) return;
-  entries = readEntries();
-  forms.forEach(resetForm);
-  render();
-});
+retry.addEventListener('click', loadEntries);
 render();
+loadEntries();
