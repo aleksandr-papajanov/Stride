@@ -1,5 +1,6 @@
 import { getOwner } from './auth.mjs';
-import { openJournal, uuid, validDay, validEntry } from './db.mjs';
+import { journalService } from './backend/journal-service.mjs';
+import { ResourceError } from './backend/resource-error.mjs';
 
 const daySchema = { type: 'string', description: 'Дата YYYY-MM-DD в часовом поясе пользователя.' };
 
@@ -9,12 +10,6 @@ function objectSchema(properties) {
 
 function toolResult(value, isError = false) {
   return { content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }], isError };
-}
-
-async function batchEntryId(batchId, index) {
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(batchId.toLowerCase() + ':' + index));
-  const hex = Array.from(new Uint8Array(hash).slice(0, 16), (byte) => byte.toString(16).padStart(2, '0')).join('');
-  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
 }
 
 export function journalMcp({ kind, listName, listTitle, addName, addTitle, subject }) {
@@ -48,28 +43,18 @@ export function journalMcp({ kind, listName, listTitle, addName, addTitle, subje
   return {
     tools,
     async call(request, db, params) {
-      const owner = getOwner(request);
-      if (!owner) return toolResult('Войди через ChatGPT, чтобы открыть личный дневник.', true);
-      const args = params.arguments;
-      if (!validDay(args?.day)) return toolResult('Укажи дату в формате YYYY-MM-DD.', true);
-      const journal = openJournal(db, owner, kind);
-      if (params.name === listName) {
-        const rows = await journal.list(args.day);
-        const entries = rows.map(({ kind, name, amount }) => ({ kind, name, amount }));
-        return toolResult({ day: args.day, entries });
+      try {
+        const journal = journalService(db, getOwner(request), kind);
+        const { day = '', batch_id: batchId, entries } = params.arguments ?? {};
+        if (params.name === listName) {
+          const rows = await journal.list(day);
+          return toolResult({ day, entries: rows.map(({ kind, name, amount }) => ({ kind, name, amount })) });
+        }
+        return toolResult(await journal.createBatch(day, batchId, entries));
+      } catch (error) {
+        if (error instanceof ResourceError) return toolFailure(error.message);
+        throw error;
       }
-      if (typeof args.batch_id !== 'string' || !uuid.test(args.batch_id)
-          || !Array.isArray(args.entries) || args.entries.length < 1 || args.entries.length > 20) {
-        return toolResult('Укажи UUID группы и от 1 до 20 записей.', true);
-      }
-      const entries = args.entries.map((entry) => ({
-        kind: kind ?? entry?.kind, day: args.day, name: entry?.name, amount: entry?.amount,
-      }));
-      if (!entries.every(validEntry)) return toolResult('Проверь названия, калории и длительность. Записи не добавлены.', true);
-      const batchId = kind ? kind + ':' + args.batch_id : args.batch_id;
-      const ids = await Promise.all(entries.map((_, index) => batchEntryId(batchId, index)));
-      const added = await journal.insertBatch(ids, entries);
-      return toolResult({ day: args.day, added, already_saved: entries.length - added });
     },
   };
 }
