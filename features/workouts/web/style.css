@@ -50,6 +50,7 @@
 .workout-set-table thead tr:nth-child(2) th { padding-top: var(--space-1); }
 .workout-set-table tbody th { color: var(--color-muted); font-weight: var(--weight-semibold); }
 .workout-set-table tbody tr:nth-child(odd) { background: var(--color-canvas); }
+.workout-pace { display: block; font-size: var(--text-meta); }
 .workout-set-table .workout-changed { background: var(--color-accent-soft); font-weight: var(--weight-bold); }
 .workout-set-number .workout-icon { display: block; margin-inline: auto; }
 .workout-planned-set { grid-column: 1 / -1; margin: 0; font-size: var(--text-meta); }
@@ -58,7 +59,7 @@
 .workout-add .button { justify-self: start; }
 .workout-form { display: block; }
 .workout-sets { display: grid; gap: var(--space-3); }
-.workout-set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: var(--space-2); align-items: end; }
+.workout-set { display: grid; grid-template-columns: repeat(var(--metric-count, 2), minmax(0, 1fr)) auto; gap: var(--space-2); align-items: end; }
 .workout-sets > .button { justify-self: start; }
 .calendar-dot.has-entries.planned { border: 1px solid currentColor; background: transparent; }
 .calendar-dot.has-entries.skipped { background: currentColor; opacity: .5; }

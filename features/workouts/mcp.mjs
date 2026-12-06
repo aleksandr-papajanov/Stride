@@ -1,7 +1,7 @@
 import { uuidPattern } from '../../platform/input.mjs';
 import { apiTool } from '../../platform/mcp/api-tool.mjs';
 import { daySchema, objectSchema } from '../../platform/mcp/schema.mjs';
-import { durationLimits, exerciseLimit, exerciseNameLimit, noteLimit, repetitionLimit, resultStatuses, setsLimit, timePattern, weightLimit, workoutResultStatuses, workoutsApiPath } from './contract.mjs';
+import { durationLimits, exerciseFormats, exerciseLimit, exerciseMetrics, exerciseNameLimit, noteLimit, resultStatuses, setsLimit, timePattern, workoutResultStatuses, workoutsApiPath } from './contract.mjs';
 
 const readOnly = { readOnlyHint: true };
 const write = { readOnlyHint: false, idempotentHint: true, openWorldHint: false };
@@ -11,17 +11,23 @@ const notes = { type: 'string', maxLength: noteLimit };
 const status = { type: 'string', enum: resultStatuses };
 const nullable = (schema) => ({ anyOf: [schema, { type: 'null' }] });
 const fields = (properties, required) => ({ ...objectSchema(properties), required });
+const format = { type: 'string', enum: Object.keys(exerciseFormats), description: 'Exercise format. Use the catalog format for new rows and the stored format for existing rows.' };
 const sets = {
-  type: 'array', maxItems: setsLimit, items: fields({
-    reps: { type: 'integer', minimum: 1, maximum: repetitionLimit },
-    weight_kg: nullable({ type: 'number', minimum: 0, maximum: weightLimit, description: 'External load in kg. Omit or send null for bodyweight.' }),
-  }, ['reps']),
+  type: 'array', maxItems: setsLimit, items: {
+    anyOf: Object.keys(exerciseFormats).map((key) => {
+      const metrics = exerciseMetrics(key);
+      return fields(Object.fromEntries(metrics.map(({ key, label, min, max, step, optional }) => {
+        const schema = { type: step === 1 ? 'integer' : 'number', minimum: min, maximum: max, description: label };
+        return [key, optional ? nullable(schema) : schema];
+      })), metrics.filter(({ optional }) => !optional).map(({ key }) => key));
+    }),
+  },
 };
 
 function workoutInput(result) {
   const exercises = {
     type: 'array', maxItems: exerciseLimit, items: fields(
-      { exercise_id: id, sets, notes, ...result && { outcome: status } },
+      { exercise_id: id, format, sets, notes, ...result && { outcome: status } },
       ['exercise_id', 'sets', ...result ? ['outcome'] : []],
     ),
   };
@@ -56,7 +62,7 @@ export const workoutsTools = [
     description: 'Returns workout plans and results for a date range of up to 31 days.',
     annotations: readOnly, inputSchema: objectSchema({ from: daySchema, to: daySchema }),
   }, async (request, range) => (await request('/view?' + new URLSearchParams(range))).entries),
-  writePhase('plan', 'Set workout plan', 'Replaces the plan for one day. Each exercise can have different reps and weight in every set.'),
+  writePhase('plan', 'Set workout plan', 'Replaces the plan for one day. Provide each exercise’s sets using the fields for its format.'),
   writePhase('result', 'Record workout result', 'Replaces the outcome for one day, keeping the plan. Use partial for unfinished workouts and skipped with an empty exercise list to record a missed workout.'),
   apiTool(workoutsApiPath, {
     name: 'workouts_mark_exercise', title: 'Mark a planned exercise',
@@ -73,19 +79,19 @@ export const workoutsTools = [
   }, (request, { day }) => request(dayPath(day), 'DELETE')),
   apiTool(workoutsApiPath, {
     name: 'workouts_list_exercises', title: 'List exercises',
-    description: 'Lists the account’s exercise catalog with IDs for workout plans and results.',
+    description: 'Lists the account’s exercise catalog with IDs and formats for workout plans and results.',
     annotations: readOnly, inputSchema: objectSchema({}),
   }, (request) => request('/exercises')),
   apiTool(workoutsApiPath, {
     name: 'workouts_add_exercise', title: 'Add exercise',
-    description: 'Adds an exercise such as Pull-up, Push-up, or Leg press to the catalog.',
-    annotations: { ...write, idempotentHint: false }, inputSchema: objectSchema({ name }),
+    description: 'Adds an exercise to the catalog. Defaults to strength. Use distance for a run or assisted for a counterweight machine.',
+    annotations: { ...write, idempotentHint: false }, inputSchema: fields({ name, format }, ['name']),
   }, (request, input) => request('/exercises', 'POST', input)),
   apiTool(workoutsApiPath, {
-    name: 'workouts_update_exercise', title: 'Rename exercise',
-    description: 'Renames an exercise in the catalog. Saved plans and results retain their saved names.',
-    annotations: write, inputSchema: objectSchema({ id, name }),
-  }, (request, { id, name }) => request(exercisePath(id), 'PUT', { name })),
+    name: 'workouts_update_exercise', title: 'Update exercise',
+    description: 'Updates the name and optionally the format. Existing plans and results retain their saved format until explicitly edited.',
+    annotations: write, inputSchema: fields({ id, name, format }, ['id', 'name']),
+  }, (request, { id, name, format }) => request(exercisePath(id), 'PUT', { name, format })),
   apiTool(workoutsApiPath, {
     name: 'workouts_delete_exercise', title: 'Delete exercise',
     description: 'Removes an exercise from the catalog. Saved plans and results retain the exercise.',

@@ -39,27 +39,32 @@
               </header>
               <table class="workout-set-table" x-show="row.sets.length" :aria-label="row.name">
                 <colgroup><col class="workout-set-index"></colgroup>
-                <colgroup span="2"></colgroup><colgroup span="2"></colgroup>
+                <colgroup :span="row.plannedFields.length"></colgroup><colgroup :span="row.actualFields.length"></colgroup>
                 <thead>
                   <tr>
                     <th scope="col" rowspan="2" class="workout-set-number"><span class="workout-icon" aria-hidden="true">format_list_numbered</span> Set</th>
-                    <th scope="colgroup" colspan="2">Planned</th>
-                    <th scope="colgroup" colspan="2">Actual</th>
+                    <th scope="colgroup" :colspan="row.plannedFields.length">Planned</th>
+                    <th scope="colgroup" :colspan="row.actualFields.length">Actual</th>
                   </tr>
                   <tr>
-                    <th scope="col"><span class="workout-icon" aria-hidden="true">repeat</span> Reps</th>
-                    <th scope="col" aria-label="Planned weight in kilograms"><span class="workout-icon" aria-hidden="true">fitness_center</span> kg</th>
-                    <th scope="col"><span class="workout-icon" aria-hidden="true">repeat</span> Reps</th>
-                    <th scope="col" aria-label="Actual weight in kilograms"><span class="workout-icon" aria-hidden="true">fitness_center</span> kg</th>
+                    <template x-for="metric in row.plannedFields" :key="metric.key">
+                      <th scope="col" x-text="metric.header"></th>
+                    </template>
+                    <template x-for="metric in row.actualFields" :key="metric.key">
+                      <th scope="col" x-text="metric.header"></th>
+                    </template>
                   </tr>
                 </thead>
                 <tbody>
                   <template x-for="set in row.sets" :key="set.number">
                     <tr>
                       <th scope="row" x-text="set.number"></th>
-                      <td x-text="set.plannedReps"></td><td x-text="set.plannedWeight"></td>
-                      <td :class="{ 'workout-changed': set.repsChanged }" x-text="set.actualReps"></td>
-                      <td :class="{ 'workout-changed': set.weightChanged }" x-text="set.actualWeight"></td>
+                      <template x-for="cell in set.planned" :key="cell.key">
+                        <td><span x-text="cell.value"></span><small class="workout-pace" x-show="cell.pace" x-text="cell.pace"></small></td>
+                      </template>
+                      <template x-for="cell in set.actual" :key="cell.key">
+                        <td :class="{ 'workout-changed': cell.changed }"><span x-text="cell.value"></span><small class="workout-pace" x-show="cell.pace" x-text="cell.pace"></small></td>
+                      </template>
                     </tr>
                   </template>
                 </tbody>

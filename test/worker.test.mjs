@@ -264,7 +264,7 @@ test('workout plans and results share one day, preserve variable sets, and isola
   };
   const path = '/api/workouts/' + day;
   const { id } = await tool('workouts_add_exercise', { name: 'Leg press' });
-  assert.deepEqual(await tool('workouts_list_exercises', {}), [{ id, name: 'Leg press' }]);
+  assert.deepEqual(await tool('workouts_list_exercises', {}), [{ id, name: 'Leg press', format: 'strength' }]);
   assert.deepEqual((await app.api('/api/workouts/exercises', { owner: 'other' })).data, []);
   assert.equal((await app.api('/api/workouts/exercises/' + id, { method: 'PUT', owner: 'other', body: { name: 'No' } })).status, 404);
 
@@ -313,6 +313,46 @@ test('workout plans and results share one day, preserve variable sets, and isola
   assert.deepEqual((await app.api('/api/entries?day=' + day)).data, []);
   await tool('workouts_delete_day', { day });
   assert.deepEqual(await tool('workouts_get_day', { day }), { day, plan: null, result: null });
+});
+
+test('workout formats preserve legacy rows, validate measurements and copy typed plans into actual results', async (t) => {
+  const app = openWorker(t);
+  const base = '/api/workouts';
+  const [runner, pull, hold, push] = await Promise.all([
+    app.api(base + '/exercises', add({ name: 'Running' })),
+    app.api(base + '/exercises', add({ name: 'Assisted pull-up', format: 'assisted' })),
+    app.api(base + '/exercises', add({ name: 'Plank', format: 'hold' })),
+    app.api(base + '/exercises', add({ name: 'Push-up', format: 'bodyweight' })),
+  ]).then((list) => list.map(({ data }) => data));
+  const legacy = { exercises: [{ exercise_id: runner.id, name: runner.name, sets: [{ reps: 1, weight_kg: null }], notes: '1.7 km' }] };
+  app.sqlite.prepare('INSERT INTO workout_days (owner_id, day, plan) VALUES (?, ?, ?)')
+    .run('test-owner', day, JSON.stringify(legacy));
+  const update = await app.rpc('tools/call', toolArgs('workouts_update_exercise', {
+    id: runner.id, name: runner.name, format: 'distance',
+  }));
+  assert.equal(update.isError, false);
+  assert.deepEqual((await app.api(base + '/' + day)).data.plan, legacy);
+
+  const exercises = [
+    { exercise_id: runner.id, format: 'distance', sets: [{ distance_km: 1.7 }] },
+    { exercise_id: pull.id, sets: [{ reps: 8, assistance_kg: 20 }] },
+    { exercise_id: hold.id, sets: [{ duration_seconds: 45 }] },
+    { exercise_id: push.id, sets: [{ reps: 12 }] },
+  ];
+  const result = await app.rpc('tools/call', toolArgs('workouts_set_plan', { day, exercises }));
+  assert.equal(result.isError, false, result.content[0].text);
+  const plan = JSON.parse(result.content[0].text).plan;
+  assert.deepEqual(plan.exercises.map(({ format, sets }) => [format, sets]), [
+    ['distance', [{ distance_km: 1.7 }]], ['assisted', [{ reps: 8, assistance_kg: 20 }]],
+    ['hold', [{ duration_seconds: 45 }]], ['bodyweight', [{ reps: 12 }]],
+  ]);
+  const invalidWeight = await app.api(base + '/' + day + '/plan', { method: 'PUT', body: {
+    exercises: [{ exercise_id: pull.id, sets: [{ reps: 8, weight_kg: 20 }] }],
+  } });
+  assert.equal(invalidWeight.status, 400);
+  const marked = await app.api(base + '/' + day + '/result/exercises/' + runner.id, { method: 'PATCH', body: { outcome: 'completed' } });
+  assert.equal(marked.data.result.exercises[0].format, 'distance');
+  assert.deepEqual(marked.data.result.exercises[0].sets, [{ distance_km: 1.7 }]);
 });
 
 test('marking exercises links actual sets to the plan and keeps concurrent results', async (t) => {

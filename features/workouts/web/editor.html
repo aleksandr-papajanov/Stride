@@ -33,12 +33,19 @@
                 </select>
               </label>
               <div class="workout-sets" x-show="!skippedExercise">
+                <button class="text-button" type="button" x-show="canUseCatalogFormat" :disabled="busy" @click="useCatalogFormat">
+                  Use catalog format · <span x-text="catalogFormatLabel"></span>
+                </button>
                 <template x-for="(set, index) in selected.sets" :key="set.key">
-                  <fieldset class="workout-set" :disabled="busy || skippedExercise">
+                  <fieldset class="workout-set" :style="{ '--metric-count': selectedMetrics.length }" :disabled="busy || skippedExercise">
                     <legend x-text="setLabel(index)"></legend>
                     <p class="workout-planned-set" x-show="plannedSetLabel(index)" x-text="plannedSetLabel(index)"></p>
-                    <label>Reps<input type="number" min="1" max="{{repetitionLimit}}" step="1" x-model="set.reps" @input="recordSelected"></label>
-                    <label>Weight, kg<input type="number" min="0" max="{{weightLimit}}" step="any" placeholder="Bodyweight" x-model="set.weight_kg" @input="recordSelected"></label>
+                    <template x-for="metric in selectedMetrics" :key="metric.key">
+                      <label><span x-text="metric.label"></span>
+                        <input type="number" :min="metric.min" :max="metric.max" :step="metric.step"
+                          :placeholder="metric.key === 'weight_kg' ? 'Bodyweight' : ''" x-model="set[metric.key]" @input="recordSelected">
+                      </label>
+                    </template>
                     <button class="icon-action" type="button" :aria-label="removeSetLabel(index)" @click="removeSet(set.key)">×</button>
                   </fieldset>
                 </template>

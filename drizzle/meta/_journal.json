@@ -71,6 +71,13 @@
       "when": 1796472000010,
       "tag": "0009_job_profile_removal",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796570520000,
+      "tag": "0010_workout_exercise_formats",
+      "breakpoints": true
     }
   ]
 }

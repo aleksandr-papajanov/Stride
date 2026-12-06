@@ -3,7 +3,7 @@ import { renderTemplate } from '../../../platform/web/assets.mjs';
 import { renderCalendar } from '../../../platform/web/components/calendar.mjs';
 import { renderBackControl } from '../../../platform/web/components/back-control.mjs';
 import { renderEditorList } from '../../../platform/web/components/editor-list.mjs';
-import { durationLimits, exerciseNameLimit, noteLimit, repetitionLimit, weightLimit, workoutKind, workoutsApiPath } from '../contract.mjs';
+import { durationLimits, exerciseFormats, exerciseNameLimit, noteLimit, workoutKind, workoutsApiPath } from '../contract.mjs';
 
 const read = (file) => readFile(new URL(file, import.meta.url), 'utf8');
 const path = '/workouts';
@@ -34,7 +34,7 @@ export const workoutEditPage = {
           remove: { label: 'removeExerciseLabel(exercise)', action: 'removeExercise(exercise.exercise_id)', show: 'showRemove(exercise)' },
         },
       }),
-      durationMax: durationLimits.max, noteLimit, repetitionLimit, weightLimit,
+      durationMax: durationLimits.max, noteLimit,
     });
   },
 };
@@ -47,13 +47,14 @@ export const exercisesPage = {
   async renderPage() {
     return renderTemplate(await read('exercises.html'), {
       exerciseNameLimit,
+      formatOptions: Object.entries(exerciseFormats).map(([key, { label }]) => '<option value="' + key + '">' + label + '</option>').join(''),
       exerciseList: renderEditorList({
         id: 'exercise-catalog-title', title: 'Exercise catalog',
         create: { label: 'New exercise', action: 'newExercise', disabled: 'busy' },
         empty: { show: '!exercises.length', text: 'No exercises yet.' },
         rows: {
           each: 'exercise in exercises', key: 'exercise.id', selected: 'selectedId === exercise.id', disabled: 'busy',
-          select: 'edit(exercise)', label: 'exercise.name',
+          select: 'edit(exercise)', label: 'exercise.name', details: 'formatLabel(exercise)',
           remove: { label: 'deleteLabel(exercise)', action: 'remove(exercise)' },
         },
       }),

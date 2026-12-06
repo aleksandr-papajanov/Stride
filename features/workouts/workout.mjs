@@ -1,5 +1,5 @@
 import { invalid, requireId, requireRecord } from '../../platform/input.mjs';
-import { durationLimits, exerciseLimit, noteLimit, repetitionLimit, resultStatuses, setsLimit, timePattern, weightLimit, workoutResultStatuses } from './contract.mjs';
+import { defaultExerciseFormat, durationLimits, exerciseFormats, exerciseLimit, exerciseMetrics, noteLimit, resultStatuses, setsLimit, timePattern, workoutResultStatuses } from './contract.mjs';
 
 const timeFormat = new RegExp(timePattern);
 
@@ -20,12 +20,25 @@ function list(value, limit, label) {
   return value;
 }
 
-function prepareSet(set) {
-  const { reps, weight_kg = null } = set ?? {};
-  if (weight_kg !== null && (!Number.isFinite(weight_kg) || weight_kg < 0 || weight_kg > weightLimit)) {
-    throw invalid('Enter a weight from 0 to ' + weightLimit + ' kg, or leave it blank for bodyweight.');
+export function readExerciseFormat(format) {
+  if (!Object.hasOwn(exerciseFormats, format)) throw invalid('Choose a valid exercise format.');
+  return format;
+}
+
+function prepareSet(set, format) {
+  const metrics = exerciseMetrics(format);
+  if (!set || typeof set !== 'object' || Array.isArray(set)
+      || Object.keys(set).some((key) => !metrics.some((metric) => metric.key === key))) {
+    throw invalid('Use the fields for the selected exercise format.');
   }
-  return { reps: integer(reps, repetitionLimit, 'Repetitions'), weight_kg };
+  return Object.fromEntries(metrics.flatMap(({ key, label, min, max, step, optional }) => {
+    const value = set[key];
+    if (optional && value == null) return key === 'weight_kg' ? [[key, null]] : [];
+    if (!Number.isFinite(value) || value < min || value > max || (step === 1 && !Number.isInteger(value))) {
+      throw invalid(label + ' must be ' + (step === 1 ? 'a whole number ' : '') + 'from ' + min + ' to ' + max + '.');
+    }
+    return [[key, value]];
+  }));
 }
 
 export function prepareWorkout(input, part, catalog, previous) {
@@ -36,26 +49,36 @@ export function prepareWorkout(input, part, catalog, previous) {
     throw invalid('Enter the start time in HH:MM format.');
   }
   const duration = duration_minutes === null ? null : integer(duration_minutes, durationLimits.max, 'Duration');
-  const names = new Map(catalog.map(({ id, name }) => [id, name]));
+  const exercisesById = new Map(catalog.map((exercise) => [exercise.id, exercise]));
+  const saved = new Map();
+  const currentPhase = new Map((previous?.[part]?.exercises ?? []).map((exercise) => [exercise.exercise_id, exercise]));
   for (const phase of [previous?.plan, previous?.result]) {
     for (const exercise of phase?.exercises ?? []) {
-      if (!names.has(exercise.exercise_id)) names.set(exercise.exercise_id, exercise.name);
+      if (!saved.has(exercise.exercise_id)) saved.set(exercise.exercise_id, exercise);
     }
   }
-  for (const exercise of previous?.[part]?.exercises ?? []) names.set(exercise.exercise_id, exercise.name);
   const seen = new Set();
   const rows = list(exercises, exerciseLimit, 'Exercises').map((exercise) => {
     const { exercise_id, outcome, sets } = exercise ?? {};
     requireId(exercise_id);
     if (seen.has(exercise_id)) throw invalid('Add each exercise once. Use individual sets for different weights or repetitions.');
     seen.add(exercise_id);
-    const name = requireRecord(names.get(exercise_id));
+    const savedExercise = currentPhase.get(exercise_id) ?? saved.get(exercise_id);
+    const catalogExercise = exercisesById.get(exercise_id);
+    const name = requireRecord(currentPhase.get(exercise_id) ?? catalogExercise ?? savedExercise).name;
+    const savedFormat = savedExercise ? savedExercise.format ?? defaultExerciseFormat : undefined;
+    const catalogFormat = catalogExercise ? catalogExercise.format ?? defaultExerciseFormat : undefined;
+    const format = readExerciseFormat(exercise.format === undefined
+      ? savedFormat ?? catalogFormat : exercise.format);
+    if (format !== catalogFormat && format !== savedFormat) {
+      throw invalid('Choose the catalog format or the saved format for ' + name + '.');
+    }
     if (isResult && !resultStatuses.includes(outcome)) throw invalid('Choose an outcome for ' + name + '.');
-    const preparedSets = list(sets, setsLimit, 'Sets').map(prepareSet);
+    const preparedSets = list(sets, setsLimit, 'Sets').map((set) => prepareSet(set, format));
     if (isResult && outcome === 'skipped' ? preparedSets.length > 0 : preparedSets.length === 0) {
       throw invalid('Skipped exercises have no sets. Other exercises need at least one set.');
     }
-    return { exercise_id, name, ...isResult && { outcome }, sets: preparedSets, notes: notes(exercise.notes) };
+    return { exercise_id, name, format, ...isResult && { outcome }, sets: preparedSets, notes: notes(exercise.notes) };
   });
   if (isResult && status === 'skipped' && (duration !== null || start_time !== null || rows.some(({ outcome }) => outcome !== 'skipped'))) {
     throw invalid('A skipped workout can contain notes and skipped exercises only.');

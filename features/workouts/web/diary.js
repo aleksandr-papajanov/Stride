@@ -1,23 +1,22 @@
 import Alpine from '@alpinejs/csp';
 import { confirmAction } from '../../../platform/web/components/confirm-action.js';
-import { statusLabels } from '../contract.mjs';
+import { exerciseMetrics, statusLabels } from '../contract.mjs';
 import { workoutExercises } from '../progress.mjs';
+import { metricValue, paceLabel } from './metrics.js';
 
-function setsOf(plan, result) {
+function setsOf(plan, result, plannedFields, actualFields) {
   const planned = plan?.sets ?? [];
   const actual = result?.sets ?? [];
-  const weight = (set) => !set ? '—' : set.weight_kg ?? 'Body weight';
   return Array.from({ length: Math.max(planned.length, actual.length) }, (_, index) => {
     const target = planned[index];
     const logged = actual[index];
+    const cell = (set, key) => ({ key, value: metricValue(set, key), pace: key === 'duration_seconds' ? paceLabel(set) : '' });
     return {
       number: index + 1,
-      plannedReps: target?.reps ?? '—',
-      plannedWeight: weight(target),
-      actualReps: logged?.reps ?? '—',
-      actualWeight: weight(logged),
-      repsChanged: Boolean(logged && (!target || target.reps !== logged.reps)),
-      weightChanged: Boolean(logged && (!target || target.weight_kg !== logged.weight_kg)),
+      planned: plannedFields.map(({ key }) => cell(target, key)),
+      actual: actualFields.map(({ key }) => ({
+        ...cell(logged, key), changed: Boolean(logged && (!target || target[key] !== logged[key])),
+      })),
     };
   });
 }
@@ -71,13 +70,16 @@ Alpine.data('workoutDiary', () => ({
     const wholeDaySkipped = this.workout.result?.status === 'skipped';
     return workoutExercises(this.workout).map(({ exercise_id, name, plan, result }) => {
       const outcome = result?.outcome ?? (wholeDaySkipped ? 'skipped' : 'pending');
+      const plannedFields = exerciseMetrics((plan ?? result)?.format);
+      const actualFields = exerciseMetrics((result ?? plan)?.format);
       return {
         id: exercise_id, name, outcome,
         label: statusLabels[outcome] ?? 'Not logged',
         canMark: Boolean(plan) && !result && !wholeDaySkipped,
         plannedNotes: plan?.notes ?? '',
         actualNotes: result?.notes ?? '',
-        sets: setsOf(plan, result),
+        plannedFields, actualFields,
+        sets: setsOf(plan, result, plannedFields, actualFields),
         href: this.editHref('result', exercise_id),
         doneLabel: 'Mark ' + name + ' done',
         skipLabel: 'Skip ' + name,

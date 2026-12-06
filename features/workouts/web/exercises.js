@@ -1,7 +1,7 @@
 import Alpine from '@alpinejs/csp';
 import { confirmAction } from '../../../platform/web/components/confirm-action.js';
 import { jsonClient } from '../../../platform/client.mjs';
-import { workoutsApiPath } from '../contract.mjs';
+import { defaultExerciseFormat, exerciseFormats, workoutsApiPath } from '../contract.mjs';
 
 const request = jsonClient({ path: workoutsApiPath + '/exercises' });
 
@@ -9,6 +9,7 @@ Alpine.data('exerciseCatalog', () => ({
   exercises: [],
   selectedId: '',
   name: '',
+  format: defaultExerciseFormat,
   loaded: false,
   busy: false,
   message: '',
@@ -27,6 +28,10 @@ Alpine.data('exerciseCatalog', () => ({
 
   get showRetry() {
     return !this.loaded && !this.busy;
+  },
+
+  formatLabel(exercise) {
+    return exerciseFormats[exercise.format ?? defaultExerciseFormat].label;
   },
 
   async load() {
@@ -52,12 +57,14 @@ Alpine.data('exerciseCatalog', () => ({
   newExercise() {
     this.selectedId = '';
     this.name = '';
+    this.format = defaultExerciseFormat;
     this.$nextTick(() => this.$refs.exerciseName.focus());
   },
 
   edit(exercise) {
     this.selectedId = exercise.id;
     this.name = exercise.name;
+    this.format = exercise.format ?? defaultExerciseFormat;
     this.$refs.exerciseName.focus();
   },
 
@@ -67,13 +74,13 @@ Alpine.data('exerciseCatalog', () => ({
 
   async save() {
     await this.perform(async () => {
-      const saved = this.selectedId
-        ? await request('/' + this.selectedId, 'PUT', { name: this.name })
-        : await request('', 'POST', { name: this.name });
+      const data = { name: this.name, format: this.format };
+      const saved = this.selectedId ? await request('/' + this.selectedId, 'PUT', data) : await request('', 'POST', data);
       this.exercises = [...this.exercises.filter(({ id }) => id !== saved.id), saved]
         .sort((a, b) => a.name.localeCompare(b.name));
       this.selectedId = saved.id;
       this.name = saved.name;
+      this.format = saved.format;
       this.message = 'Exercise saved.';
     });
   },

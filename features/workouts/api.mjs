@@ -1,8 +1,8 @@
 import { allowMethods, featureApi, readId, readJson } from '../../platform/api.mjs';
 import { HttpError, json } from '../../platform/http.mjs';
 import { invalid, readName, requireDay, requireRange, requireRecord } from '../../platform/input.mjs';
-import { exerciseNameLimit, statusLabels, workoutKind, workoutRangeLimit, workoutsApiPath } from './contract.mjs';
-import { prepareWorkout } from './workout.mjs';
+import { defaultExerciseFormat, exerciseNameLimit, statusLabels, workoutKind, workoutRangeLimit, workoutsApiPath } from './contract.mjs';
+import { prepareWorkout, readExerciseFormat } from './workout.mjs';
 import { resultStatus } from './progress.mjs';
 
 function dayOf(c) {
@@ -24,14 +24,18 @@ export const workoutsApi = featureApi(workoutsApiPath)
   .all('/exercises', allowMethods('GET', 'POST'))
   .get('/exercises', async (c) => json(await c.var.db.workouts.listExercises()))
   .post('/exercises', async (c) => {
-    const name = readName((await readJson(c))?.name, exerciseNameLimit);
-    return json(await c.var.db.workouts.addExercise(name), 201);
+    const input = await readJson(c);
+    const name = readName(input?.name, exerciseNameLimit);
+    const format = readExerciseFormat(input?.format === undefined ? defaultExerciseFormat : input.format);
+    return json(await c.var.db.workouts.addExercise(name, format), 201);
   })
   .all('/exercises/:id', allowMethods('PUT', 'DELETE'))
   .put('/exercises/:id', async (c) => {
     const id = readId(c);
-    const name = readName((await readJson(c))?.name, exerciseNameLimit);
-    return json(requireRecord(await c.var.db.workouts.editExercise(id, name)));
+    const input = await readJson(c);
+    const name = readName(input?.name, exerciseNameLimit);
+    const format = input?.format === undefined ? null : readExerciseFormat(input.format);
+    return json(requireRecord(await c.var.db.workouts.editExercise(id, name, format)));
   })
   .delete('/exercises/:id', async (c) => {
     const id = readId(c);
@@ -66,7 +70,8 @@ export const workoutsApi = featureApi(workoutsApiPath)
       if (recorded?.outcome === outcome) return previous.result;
       if (recorded) throw new HttpError(409, 'conflict', 'This exercise is already logged. Open Edit actual to change it.');
       const exercises = [...existing, {
-        exercise_id: id, name: planned.name, outcome, sets: outcome === 'completed' ? planned.sets : [], notes: '',
+        exercise_id: id, name: planned.name, format: planned.format ?? defaultExerciseFormat,
+        outcome, sets: outcome === 'completed' ? planned.sets : [], notes: '',
       }];
       const details = {
         start_time: previous.result?.start_time ?? null,

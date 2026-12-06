@@ -195,6 +195,50 @@ test('browser plans a workout next week and records a partial result with separa
   }
 });
 
+test('workout editor logs distance and counterweight in one session', { timeout: 60000 }, async (t) => {
+  const { origin, ...contextOptions } = await startTestSite(t, { localOnly: true });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: origin, ...contextOptions });
+  const page = await context.newPage();
+  page.setDefaultTimeout(7500);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const headers = { 'X-Forma-Request': '1' };
+  const day = '2026-12-06';
+  const runner = await page.request.post('/api/workouts/exercises', { headers, data: { name: 'Treadmill', format: 'distance' } });
+  assert.ok(runner.ok(), await runner.text());
+
+  await page.goto('/workouts/exercises');
+  await page.getByLabel('Exercise name').fill('Assisted pull-up');
+  await page.getByLabel('Measurement').selectOption('assisted');
+  await page.getByRole('button', { name: 'Add exercise', exact: true }).click();
+  await page.getByText('Exercise saved.').waitFor();
+
+  await page.goto('/workouts/edit?part=result&day=' + day);
+  const form = page.getByRole('form', { name: 'Workout' });
+  const add = async (label) => {
+    await form.getByLabel('Exercise from catalog').selectOption({ label });
+    await form.getByRole('button', { name: 'Add exercise', exact: true }).click();
+  };
+  await add('Treadmill');
+  await form.getByLabel('Distance, km').fill('1.7');
+  await form.getByLabel('Time, sec').fill('510');
+  assert.equal(await form.getByLabel('Reps', { exact: true }).count(), 0);
+  await add('Assisted pull-up');
+  await form.getByLabel('Reps', { exact: true }).fill('8');
+  await form.getByLabel('Assistance, kg').fill('20');
+  await form.getByRole('button', { name: 'Save result' }).click();
+  await page.getByRole('article', { name: 'Treadmill' }).getByText('5:00 min/km').waitFor();
+  await page.getByRole('article', { name: 'Assisted pull-up' }).getByRole('cell', { name: '20', exact: true }).waitFor();
+  const { result } = await (await page.request.get('/api/workouts/' + day)).json();
+  assert.deepEqual(result.exercises.map(({ format, sets }) => [format, sets]), [
+    ['distance', [{ distance_km: 1.7, duration_seconds: 510 }]],
+    ['assisted', [{ reps: 8, assistance_kg: 20 }]],
+  ]);
+  assert.deepEqual(errors, []);
+});
+
 test('nutrition UI builds a recipe and logs manual, product and recipe portions', { timeout: 60000 }, async (t) => {
   const { origin, ...contextOptions } = await startTestSite(t);
   const browser = await chromium.launch();

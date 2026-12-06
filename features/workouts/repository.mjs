@@ -58,17 +58,17 @@ export function workoutRepository(db, owner) {
     },
     async listExercises() {
       const { results } = await db.prepare(
-        'SELECT id, name FROM workout_exercises WHERE owner_id = ? ORDER BY name COLLATE NOCASE, id'
+        'SELECT id, name, format FROM workout_exercises WHERE owner_id = ? ORDER BY name COLLATE NOCASE, id'
       ).bind(owner).all();
       return results;
     },
-    addExercise(name) {
-      return db.prepare('INSERT INTO workout_exercises (owner_id, id, name) VALUES (?, ?, ?) RETURNING id, name')
-        .bind(owner, crypto.randomUUID(), name).first();
+    addExercise(name, format) {
+      return db.prepare('INSERT INTO workout_exercises (owner_id, id, name, format) VALUES (?, ?, ?, ?) RETURNING id, name, format')
+        .bind(owner, crypto.randomUUID(), name, format).first();
     },
-    editExercise(id, name) {
-      return db.prepare('UPDATE workout_exercises SET name = ? WHERE owner_id = ? AND id = ? RETURNING id, name')
-        .bind(name, owner, id).first();
+    editExercise(id, name, format) {
+      return db.prepare('UPDATE workout_exercises SET name = ?, format = COALESCE(?, format) WHERE owner_id = ? AND id = ? RETURNING id, name, format')
+        .bind(name, format, owner, id).first();
     },
     removeExercise(id) {
       return db.prepare('DELETE FROM workout_exercises WHERE owner_id = ? AND id = ?').bind(owner, id).run();
