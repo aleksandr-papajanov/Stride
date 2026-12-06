@@ -17,7 +17,7 @@
   gap: var(--space-2);
   margin: var(--space-4) 0;
 }
-.overview-macros dt, .overview-workout-times dt, .overview-meta, .journal-entries time {
+.overview-macros dt, .overview-job-stats dt, .overview-workout-times dt, .overview-meta, .journal-entries time {
   color: var(--color-muted);
   font-size: var(--text-meta);
 }
@@ -26,6 +26,20 @@
 .overview-workout-status { color: var(--color-text); font-size: var(--text-title); font-weight: var(--weight-bold); }
 .overview-workout-times { display: grid; gap: var(--space-3); margin: var(--space-4) 0 0; }
 .overview-workout-times dd { margin-top: var(--space-1); font-size: var(--text-label); }
+.overview-jobs { grid-column: 1 / -1; }
+.overview-job-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: var(--space-4) 0 0;
+}
+.overview-job-stats dd {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--text-section);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+}
 .overview-journal { margin-top: var(--section-gap); }
 .journal-status:empty { margin: 0; }
 .journal-entries { margin: 0; }
@@ -43,5 +57,6 @@
 
 @media (min-width: 42rem) {
   .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .overview-job-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .journal-entries li { grid-template-columns: minmax(0, 1fr) max-content; }
 }

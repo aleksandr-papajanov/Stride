@@ -28,6 +28,18 @@
               <div x-show="vacancy.posted_on"><dt>Published</dt><dd x-text="vacancy.posted_on"></dd></div>
               <div x-show="vacancy.deadline"><dt>Apply by</dt><dd x-text="vacancy.deadline"></dd></div>
             </dl>
+            <form class="form-controls application-date" x-show="showApplicationDate" @submit.prevent="saveApplicationDate">
+              <label>Application date
+                <span class="date-control" :data-empty="!applicationDate">
+                  <input type="date" x-model="applicationDate" :disabled="savingDate">
+                  <span class="date-control-hint" aria-hidden="true">Date not recorded</span>
+                </span>
+              </label>
+              <div class="form-actions">
+                <button class="button" type="submit" :disabled="cannotSaveDate">Save date</button>
+                <small role="status" x-text="applicationMessage"></small>
+              </div>
+            </form>
           </section>
         </div>
       </div>

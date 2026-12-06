@@ -1,11 +1,10 @@
 import { HttpError } from '../../platform/http.mjs';
 import { invalid } from '../../platform/input.mjs';
-import { jobsTimeZone, normalizeSearch, vacancyPageSize, vacancySorts } from './contract.mjs';
+import { jobsDay, normalizeSearch, vacancyPageSize, vacancySorts } from './contract.mjs';
 
-const addedDay = new Intl.DateTimeFormat('sv-SE', { timeZone: jobsTimeZone, dateStyle: 'short' });
 const profileColumns = 'id, name, description, locations, instructions, cv_text, active, cv_pdf IS NOT NULL AS has_pdf';
 const vacancyColumns = `v.id, v.profile_id, p.name AS profile_name, v.title, v.employer, v.location,
-  v.source_url, v.platsbanken_url, v.posted_on, v.deadline, v.added_at, v.status, v.removed_at`;
+  v.source_url, v.platsbanken_url, v.posted_on, v.deadline, v.added_at, v.applied_on, v.status, v.removed_at`;
 const vacancyJoin = 'FROM job_vacancies v JOIN job_profiles p ON p.owner = v.owner AND p.id = v.profile_id';
 
 function profileRow(row) {
@@ -15,6 +14,20 @@ function profileRow(row) {
 export function jobRepository(db, owner) {
   const statement = (sql, ...args) => db.prepare(sql).bind(...args);
   return {
+    async summary(today) {
+      const month = today.slice(0, 7);
+      const windowEnd = new Date(today + 'T00:00:00Z');
+      windowEnd.setUTCDate(windowEnd.getUTCDate() + 6);
+      const counts = await statement(`SELECT
+          count(*) FILTER (WHERE added_on = ?) AS found_today,
+          count(*) FILTER (WHERE status = 'new' AND removed_at IS NULL) AS needs_review,
+          count(*) FILTER (WHERE status = 'new' AND removed_at IS NULL AND deadline BETWEEN ? AND ?) AS due_soon,
+          count(*) FILTER (WHERE applied_on BETWEEN ? AND ?) AS applications_month,
+          count(*) FILTER (WHERE removed_at IS NULL AND status IN ('applied', 'rejected') AND applied_on IS NULL) AS undated_applications
+        FROM job_vacancies WHERE owner = ?`,
+      today, today, windowEnd.toISOString().slice(0, 10), month + '-01', today, owner).first();
+      return { ...counts, month };
+    },
     async profiles() {
       const { results } = await statement(`SELECT id, name, active FROM job_profiles
         WHERE owner = ? AND deleted_at IS NULL ORDER BY active DESC, name COLLATE NOCASE, id`, owner).all();
@@ -75,7 +88,7 @@ export function jobRepository(db, owner) {
       if (profiles.length !== profileIds.length) throw invalid('Every vacancy must match an active job profile.');
       const now = new Date();
       const addedAt = now.toISOString();
-      const addedOn = addedDay.format(now);
+      const addedOn = jobsDay(now);
       const results = await db.batch(entries.map((entry) => statement(`INSERT INTO job_vacancies
         (owner, id, profile_id, title, employer, location, search_text, source_url, platsbanken_url, posted_on, deadline, notes, added_at, added_on)
         SELECT ?, ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM job_profiles
@@ -87,9 +100,11 @@ export function jobRepository(db, owner) {
       const saved = results.flatMap(({ results }) => results);
       return { added: saved.length, skipped: entries.length - saved.length, entries: saved };
     },
-    setStatus(id, status) {
-      return statement(`UPDATE job_vacancies SET status = ? WHERE owner = ? AND id = ? AND removed_at IS NULL
-        RETURNING id, status`, status, owner, id).first();
+    patchVacancy(id, { status, applied_on }, today) {
+      return statement(`UPDATE job_vacancies SET status = coalesce(?, status),
+        applied_on = CASE WHEN ? THEN ? WHEN ? = 'applied' THEN coalesce(applied_on, ?) ELSE applied_on END
+        WHERE owner = ? AND id = ? AND removed_at IS NULL RETURNING id, status, applied_on`,
+      status ?? null, Number(applied_on !== undefined), applied_on ?? null, status ?? null, today, owner, id).first();
     },
     async remove(id) {
       const row = await statement(`UPDATE job_vacancies SET removed_at = coalesce(removed_at, ?)

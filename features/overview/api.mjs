@@ -2,6 +2,7 @@ import { allowMethods, featureApi, readDay, readId, readJson } from '../../platf
 import { summarizeEntries } from '../../platform/daily-summary.mjs';
 import { json } from '../../platform/http.mjs';
 import { readDatedBatch, requireDay, requireRange, requireRecord } from '../../platform/input.mjs';
+import { jobsDay } from '../jobs/contract.mjs';
 import { mealKind } from '../nutrition/contract.mjs';
 import { addNutritionTotals, prepareMeal, preserveMealDetails, resolveMeal } from '../nutrition/meals.mjs';
 import { sumNutrients } from '../nutrition/nutrients.mjs';
@@ -20,8 +21,10 @@ export const overviewSummaryApi = featureApi(overviewSummaryPath)
   .get('/', async (c) => {
     const day = c.req.query('day');
     requireDay(day);
-    const { meals, workouts } = c.var.db;
-    const [food, workout, next] = await Promise.all([meals.list(day, day), workouts.get(day), workouts.nextPlan(day)]);
+    const { jobs, meals, workouts } = c.var.db;
+    const [food, workout, next, jobSummary] = await Promise.all([
+      meals.list(day, day), workouts.get(day), workouts.nextPlan(day), jobs.summary(jobsDay()),
+    ]);
     return json({
       day,
       nutrition: { count: food.length, ...sumNutrients(food.map(({ details }) => details.nutrition)) },
@@ -31,6 +34,7 @@ export const overviewSummaryApi = featureApi(overviewSummaryPath)
         result: phaseSummary(workout.result),
       } : null,
       next_workout: next ? { day: next.day, ...phaseSummary(next.plan) } : null,
+      jobs: jobSummary,
     });
   });
 

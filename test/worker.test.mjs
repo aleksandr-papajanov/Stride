@@ -530,6 +530,43 @@ test('custom portions require complete nutrition and contribute precise totals',
   assert.deepEqual(data.totals[day].food.nutrition, precise);
 });
 
+test('job overview counts applications by the Stockholm calendar month and separates vacancies awaiting review', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-30T23:15:00Z') });
+  const app = openWorker(t);
+  const vacancies = '/api/jobs/vacancies';
+  const profile = { name: 'IT', description: 'Support roles', active: true };
+  const { data: { id } } = await app.api('/api/jobs/profiles', add(profile));
+  const entry = { profile_id: id, title: 'Technician', employer: 'Test employer', location: 'Stockholm', notes: 'Demo' };
+  const { data: { entries } } = await app.api(vacancies, add({
+    entries: ['current', 'last-month', 'undated', 'review', 'removed'].map((key) => ({
+      ...entry, source_url: 'https://example.test/' + key, deadline: key === 'review' ? '2026-12-07' : null,
+    })),
+  }));
+  const [current, previous, undated, review, removed] = entries.map(({ id }) => vacancies + '/' + id);
+  const patch = (path, body) => app.api(path, { method: 'PATCH', body });
+  assert.equal((await patch(current, { status: 'applied' })).data.applied_on, '2026-12-01');
+  await patch(previous, { status: 'applied', applied_on: '2026-11-30' });
+  await patch(undated, { status: 'rejected' });
+  assert.equal((await patch(review, { applied_on: '2026-12-02' })).status, 400);
+  await app.api(removed, { method: 'DELETE' });
+  assert.equal((await patch(current, { status: 'rejected' })).data.applied_on, '2026-12-01');
+  const overview = '/api/overview?day=2026-11-30';
+  assert.deepEqual((await app.api(overview)).data.jobs, {
+    found_today: 5, needs_review: 1, due_soon: 1, applications_month: 1, undated_applications: 1, month: '2026-12',
+  });
+  assert.equal((await app.api(overview, { owner: 'other' })).data.jobs.found_today, 0);
+  t.mock.timers.setTime(Date.parse('2026-12-01T23:15:00Z'));
+  assert.equal((await patch(current, { status: 'applied' })).data.applied_on, '2026-12-01');
+  await patch(undated, { applied_on: '2026-12-02' });
+  await app.api(current, { method: 'DELETE' });
+  assert.equal((await app.api(overview)).data.jobs.applications_month, 2);
+  t.mock.timers.setTime(Date.parse('2026-12-31T23:15:00Z'));
+  const january = (await app.api(overview)).data.jobs;
+  assert.equal(january.month, '2027-01');
+  assert.equal(january.applications_month, 0);
+  assert.equal(january.needs_review, 1);
+});
+
 test('job search shares profiles and deduplicated vacancy history between MCP and HTTP', async (t) => {
   const app = openWorker(t);
   const profiles = '/api/jobs/profiles';

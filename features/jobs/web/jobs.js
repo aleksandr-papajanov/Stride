@@ -209,6 +209,9 @@ Alpine.data('jobVacancy', () => ({
   vacancy: null,
   loading: true,
   message: '',
+  applicationDate: '',
+  savingDate: false,
+  applicationMessage: '',
   backHref: '/jobs',
   async init() {
     const { query, page } = readVacancyList();
@@ -220,6 +223,7 @@ Alpine.data('jobVacancy', () => ({
         return;
       }
       this.vacancy = await request('/vacancies/' + id);
+      this.applicationDate = this.vacancy.applied_on ?? '';
       document.title = brand + ' · ' + this.vacancy.title;
     } catch (error) {
       this.message = error.status === 404 ? 'Vacancy not found.' : error.message;
@@ -228,6 +232,26 @@ Alpine.data('jobVacancy', () => ({
     }
   },
   get statusLabel() { return vacancyStatuses[this.vacancy?.status]; },
+  get showApplicationDate() {
+    return Boolean(this.vacancy?.applied_on || ['applied', 'rejected'].includes(this.vacancy?.status));
+  },
+  get cannotSaveDate() {
+    return this.savingDate || this.applicationDate === (this.vacancy?.applied_on ?? '');
+  },
+  async saveApplicationDate() {
+    if (this.cannotSaveDate) return;
+    this.savingDate = true;
+    this.applicationMessage = '';
+    try {
+      const saved = await request('/vacancies/' + this.vacancy.id, 'PATCH', { applied_on: this.applicationDate || null });
+      this.vacancy = { ...this.vacancy, ...saved };
+      this.applicationMessage = 'Application date saved.';
+    } catch (error) {
+      this.applicationMessage = error.message;
+    } finally {
+      this.savingDate = false;
+    }
+  },
   get addedDate() { return this.vacancy ? dateFormat.format(new Date(this.vacancy.added_at)) : ''; },
   get sourceLabel() {
     return this.vacancy?.source_url === this.vacancy?.platsbanken_url ? 'Open in Platsbanken' : 'Open vacancy';

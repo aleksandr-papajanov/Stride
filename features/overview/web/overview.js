@@ -10,6 +10,7 @@ const requestJournal = jsonClient({ path: overviewSummaryPath + '/journal' });
 const fullDate = new Intl.DateTimeFormat('en', { dateStyle: 'full' });
 const shortDate = new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric' });
 const timestamp = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
+const monthFormat = new Intl.DateTimeFormat('en', { month: 'long' });
 
 function countLabel(count, singular, plural = singular + 's') {
   return formatNumber(count) + ' ' + (count === 1 ? singular : plural);
@@ -75,6 +76,19 @@ Alpine.data('dailyOverview', () => ({
   get nextWorkout() {
     const next = this.summary?.next_workout;
     return next ? shortDate.format(dateObject(next.day)) + ' · ' + workoutTime(next) : '';
+  },
+
+  jobCount(key) {
+    return this.summary ? formatNumber(this.summary.jobs[key]) : '—';
+  },
+
+  get applicationMonth() {
+    return this.summary ? monthFormat.format(dateObject(this.summary.jobs.month + '-01')) : 'this month';
+  },
+
+  get undatedApplicationsLabel() {
+    const count = this.summary?.jobs.undated_applications ?? 0;
+    return count ? countLabel(count, 'application without a date', 'applications without a date') + ' excluded from the monthly total.' : '';
   },
 }));
 

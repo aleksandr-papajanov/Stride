@@ -78,6 +78,13 @@
       "when": 1796570520000,
       "tag": "0010_workout_exercise_formats",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796570520001,
+      "tag": "0011_job_application_dates",
+      "breakpoints": true
     }
   ]
 }

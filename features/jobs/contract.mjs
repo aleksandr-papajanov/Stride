@@ -2,6 +2,11 @@ import { invalid, readName, requireDay, uuidPattern } from '../../platform/input
 
 export const jobsApiPath = '/api/jobs';
 export const jobsTimeZone = 'Europe/Stockholm';
+const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: jobsTimeZone, dateStyle: 'short' });
+
+export function jobsDay(date = new Date()) {
+  return dayFormat.format(date);
+}
 export const vacancyStatuses = {
   new: 'New',
   applied: 'Applied',
@@ -140,6 +145,18 @@ export function readStatus(status) {
 
 export function normalizeSearch(text) {
   return text.normalize('NFC').toLowerCase();
+}
+
+export function readVacancyChanges(input, today) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid('Provide vacancy changes.');
+  const { status, applied_on } = input;
+  if (status === undefined && applied_on === undefined) throw invalid('Choose a status or an application date.');
+  if (status !== undefined) readStatus(status);
+  if (applied_on !== undefined && applied_on !== null) {
+    requireDay(applied_on);
+    if (applied_on > today) throw invalid('The application date cannot be in the future.');
+  }
+  return { status, applied_on };
 }
 
 export function readVacancyQuery(query) {

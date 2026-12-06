@@ -26,6 +26,7 @@
 .vacancy-facts div { display: grid; grid-template-columns: minmax(0, 7rem) minmax(0, 1fr); gap: var(--space-2); }
 .vacancy-facts dt { color: var(--color-muted); }
 .vacancy-facts dd { margin: 0; overflow-wrap: anywhere; }
+.application-date { margin-block-start: var(--space-5); }
 .job-notes { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 @media (min-width: 45rem) {

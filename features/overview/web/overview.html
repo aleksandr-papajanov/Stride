@@ -33,6 +33,33 @@
           </div>
         </div>
       </section>
+      <section class="chart-panel overview-jobs" aria-labelledby="overview-jobs-title">
+        <div class="editor-list-heading">
+          <h2 id="overview-jobs-title">Jobs</h2>
+          <a class="button" href="/jobs?status=new">Review vacancies</a>
+        </div>
+        <div :aria-busy="!summary && !failed" x-show="!failed">
+          <dl class="overview-job-stats">
+            <div>
+              <dt>Found today</dt>
+              <dd><span class="skeleton-text" data-pending="true" :data-pending="!summary" x-text="jobCount('found_today')">—</span></dd>
+            </div>
+            <div>
+              <dt>Needs review</dt>
+              <dd><span class="skeleton-text" data-pending="true" :data-pending="!summary" x-text="jobCount('needs_review')">—</span></dd>
+            </div>
+            <div>
+              <dt>Due within 7 days</dt>
+              <dd><span class="skeleton-text" data-pending="true" :data-pending="!summary" x-text="jobCount('due_soon')">—</span></dd>
+            </div>
+            <div>
+              <dt>Applications · <span x-text="applicationMonth">this month</span></dt>
+              <dd><span class="skeleton-text" data-pending="true" :data-pending="!summary" x-text="jobCount('applications_month')">—</span></dd>
+            </div>
+          </dl>
+          <p class="overview-meta" x-cloak x-show="undatedApplicationsLabel" x-text="undatedApplicationsLabel"></p>
+        </div>
+      </section>
     </div>
   </div>
   <section class="chart-panel overview-journal" x-data="agentJournal" aria-labelledby="overview-journal">
