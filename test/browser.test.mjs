@@ -322,7 +322,7 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
       await form.locator('select[name=source]').selectOption(type);
       await form.locator('select[name=catalog_id]').selectOption(id);
       await form.getByLabel('Measure in').selectOption('units');
-      await form.getByLabel('Portion quantity').fill(type === 'product' ? '2' : '1');
+      await form.getByLabel('Portion quantity').fill('2');
       await form.getByRole('button', { name: 'Add food' }).click();
       await card.locator('li').getByText(label, { exact: true }).waitFor();
     }
@@ -332,6 +332,30 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
     const list = await card.locator('.editor-list').boundingBox();
     const fields = await form.boundingBox();
     assert.ok(list.x + list.width <= fields.x && list.y === fields.y);
+    const storedMeals = () => page.request.get('/api/nutrition?day=' + mealDay).then((response) => response.json());
+    const savedRecipeMeal = (await storedMeals()).find(({ details }) => details.source.id === recipeId);
+    await card.locator('li').getByText(recipeName, { exact: true }).click();
+    assert.equal(await form.locator('select[name=source]').inputValue(), 'recipe');
+    assert.equal(await form.locator('select[name=catalog_id]').inputValue(), recipeId);
+    assert.equal(await form.getByLabel('Measure in').inputValue(), 'units');
+    assert.equal(await form.getByLabel('Portion quantity').inputValue(), '2');
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByText('Entry unchanged.').waitFor();
+    assert.deepEqual((await storedMeals()).find(({ id }) => id === savedRecipeMeal.id), savedRecipeMeal);
+
+    await card.locator('li').getByText(recipeName, { exact: true }).click();
+    await form.getByLabel('Portion quantity').fill('3');
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByText('Entry updated.').waitFor();
+    const updatedRecipeMeal = (await storedMeals()).find(({ id }) => id === savedRecipeMeal.id);
+    assert.deepEqual(updatedRecipeMeal.details.source, { type: 'recipe', id: recipeId });
+    assert.equal(updatedRecipeMeal.details.units, 3);
+
+    await card.locator('li').getByText(productName, { exact: true }).click();
+    assert.equal(await form.locator('select[name=source]').inputValue(), 'product');
+    assert.equal(await form.locator('select[name=catalog_id]').inputValue(), productId);
+    assert.equal(await form.getByLabel('Portion quantity').inputValue(), '2');
+
     await card.getByRole('button', { name: new RegExp('^' + manualName) }).click();
     assert.equal(await card.locator('.row-select[aria-pressed=true] strong').textContent(), manualName);
     assert.equal(await form.getByLabel('Portion weight, g').inputValue(), '120');

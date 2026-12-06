@@ -5,7 +5,7 @@
   <form class="editor-form" aria-label="Meal entry" @submit.prevent="save">
     <h2 x-text="formHeading">New entry</h2>
     <label>Source
-      <select name="source" x-ref="sourceInput" :value="sourceType" :disabled="controlsDisabled" @change="changeSource">
+      <select name="source" x-ref="sourceInput" x-model="sourceType" :disabled="controlsDisabled" @change="changeSource">
         <option value="manual">Manual entry</option>
         <option value="product">Product from catalog</option>
         <option value="recipe">Recipe from catalog</option>
@@ -15,6 +15,9 @@
       <label>Catalog item
         <select name="catalog_id" x-model="sourceId" :disabled="controlsDisabled" @change="resetMeasure">
           <option value="">Select an item</option>
+          <template x-if="missingSavedItem">
+            <option :value="sourceId" x-text="editedEntry.name"></option>
+          </template>
           <template x-for="item in choices" :key="item.id">
             <option :value="item.id" x-text="choiceLabel(item)"></option>
           </template>

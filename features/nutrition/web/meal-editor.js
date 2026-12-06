@@ -9,7 +9,7 @@ Alpine.data('mealEditor', () => ({
   kind: '',
   addLabel: '',
   emptyLabel: '',
-  editId: '',
+  editedEntry: null,
   newId: '',
   name: '',
 
@@ -23,6 +23,10 @@ Alpine.data('mealEditor', () => ({
 
   get showCancel() {
     return Boolean(this.editId || this.newId);
+  },
+
+  get editId() {
+    return this.editedEntry?.id ?? '';
   },
 
   get submitLabel() {
@@ -84,8 +88,28 @@ Alpine.data('mealEditor', () => ({
     return this.usesCatalog ? this.choices.find(({ id }) => id === this.sourceId) : null;
   },
 
+  get savedDetails() {
+    const details = this.editedEntry?.details;
+    if (details?.source?.type === this.sourceType && details.source.id === this.sourceId) return details;
+    return null;
+  },
+
+  get missingSavedItem() {
+    return Boolean(this.savedDetails && !this.selectedItem);
+  },
+
+  get unchangedCatalogPortion() {
+    const saved = this.savedDetails;
+    if (!saved) return false;
+    return saved.units === undefined
+      ? this.measure === 'grams' && numeric(this.grams) === saved.grams
+      : this.measure === 'units' && numeric(this.units) === saved.units;
+  },
+
   get selectedUnit() {
-    return this.selectedItem?.unit ?? null;
+    const savedUnit = this.savedDetails?.unit;
+    if (this.unchangedCatalogPortion && savedUnit) return savedUnit;
+    return this.selectedItem?.unit ?? savedUnit ?? null;
   },
 
   get usesUnits() {
@@ -128,6 +152,10 @@ Alpine.data('mealEditor', () => ({
 
   get portionLabel() {
     if (this.manual) return '';
+    if (this.unchangedCatalogPortion) {
+      const details = this.savedDetails;
+      return portionWeightLabel(details) + ' · ' + nutrientsLabel(details.nutrition);
+    }
     const selected = this.selectedItem;
     const weight = this.usesUnits ? round(numeric(this.units) * this.selectedUnit.grams) : numeric(this.grams);
     if (!selected || !Number.isFinite(weight) || weight <= 0) return '';
@@ -136,8 +164,7 @@ Alpine.data('mealEditor', () => ({
     return (this.usesUnits ? formatNumber(weight) + ' g · ' : '') + nutrientsLabel(scaledNutrients(values, weight / baseGrams));
   },
 
-  changeSource(event) {
-    this.sourceType = event.target.value;
+  changeSource() {
     this.sourceId = '';
     this.resetMeasure();
     if (this.usesCatalog) this.loadCatalog();
@@ -148,7 +175,7 @@ Alpine.data('mealEditor', () => ({
   },
 
   reset() {
-    this.editId = '';
+    this.editedEntry = null;
     this.newId = '';
     this.name = '';
     this.sourceType = 'manual';
@@ -160,16 +187,27 @@ Alpine.data('mealEditor', () => ({
 
   edit(entry) {
     this.reset();
-    this.editId = entry.id;
+    this.editedEntry = entry;
+    const { grams, units, nutrition, source } = entry.details;
     this.name = entry.name;
-    this.grams = entry.details.grams;
-    this.nutrition = { ...entry.details.nutrition };
-    this.$nextTick(() => this.$refs.nameInput.focus());
+    this.grams = grams;
+    this.nutrition = { ...nutrition };
+    this.sourceType = source?.type ?? 'manual';
+    this.sourceId = source?.id ?? '';
+    if (this.usesCatalog && units !== undefined) {
+      this.measure = 'units';
+      this.units = units;
+    }
+    this.$nextTick(() => (this.manual ? this.$refs.nameInput : this.$refs.sourceInput).focus());
   },
 
   mealInput() {
     if (!this.manual) {
       if (!this.sourceId) throw new Error('Select an item from the catalog.');
+      if (!this.selectedItem) throw new Error('The saved catalog item is unavailable. Select another item or choose Manual entry.');
+      if (this.measure === 'units' && !this.selectedItem.unit) {
+        throw new Error('This catalog item no longer has a unit. Choose Grams to change the portion.');
+      }
       const source = { type: this.sourceType, id: this.sourceId };
       if (this.usesUnits) {
         const units = numeric(this.units);
@@ -189,6 +227,11 @@ Alpine.data('mealEditor', () => ({
 
   async save() {
     if (this.controlsDisabled) return;
+    if (this.unchangedCatalogPortion) {
+      this.reset();
+      this.message = 'Entry unchanged.';
+      return;
+    }
     let item;
     try {
       item = this.mealInput();
