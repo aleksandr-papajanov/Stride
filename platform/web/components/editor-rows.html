@@ -1,0 +1,11 @@
+<ul class="editor-rows{{className}}" x-cloak>
+  <template x-for="{{each}}" :key="{{key}}">
+    <li>
+      <button class="row-select" type="button" :aria-pressed="{{selected}}" :disabled="{{disabled}}" @click="{{select}}">
+        <strong x-text="{{label}}"></strong>
+        {{metadata}}
+      </button>
+      {{removeButton}}
+    </li>
+  </template>
+</ul>

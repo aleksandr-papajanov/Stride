@@ -1,42 +1,77 @@
-import { creationLog } from '../../shared/diary/creation-log.mjs';
+import { HttpError } from '../../platform/http.mjs';
 
-const columns = "id, 'workout' AS kind, day, name, duration_minutes AS amount";
-
-export function insertSessions(db, { owner, operationId, attempt, payload }) {
-  return db.prepare(`
-    INSERT INTO workout_sessions (owner_id, id, day, name, duration_minutes, created_at, operation_order, entry_order)
-    SELECT o.owner_id, json_extract(i.value, '$.id'), json_extract(i.value, '$.day'),
-      json_extract(i.value, '$.name'), json_extract(i.value, '$.amount'), o.created_at, o.rowid, CAST(i.key AS INTEGER)
-    FROM journal_operations AS o, json_each(?) AS i
-    WHERE o.owner_id = ? AND o.operation_id = ? AND o.attempt = ? AND o.added > 0
-      AND json_extract(i.value, '$.kind') = 'workout'
-  `).bind(payload, owner, operationId, attempt);
+function unpack(row) {
+  return row && {
+    day: row.day,
+    plan: JSON.parse(row.plan),
+    result: JSON.parse(row.result),
+  };
 }
 
 export function workoutRepository(db, owner) {
+  const readDay = (day) => db.prepare('SELECT day, plan, result FROM workout_days WHERE owner_id = ? AND day = ?')
+    .bind(owner, day).first();
+
   return {
     async list(from, to) {
-      const byDay = from === undefined ? '' : ' AND day BETWEEN ? AND ?';
-      const params = from === undefined ? [owner] : [owner, from, to];
       const { results } = await db.prepare(
-        'SELECT ' + columns + ' FROM workout_sessions WHERE owner_id = ?' + byDay +
-          ' ORDER BY created_at, operation_order, entry_order, id'
-      ).bind(...params).all();
+        'SELECT day, plan, result FROM workout_days WHERE owner_id = ? AND day BETWEEN ? AND ? ORDER BY day'
+      ).bind(owner, from, to).all();
+      return results.map(unpack);
+    },
+    async get(day) {
+      return unpack(await readDay(day));
+    },
+    async nextPlan(day) {
+      return unpack(await db.prepare(`
+        SELECT day, plan, result FROM workout_days
+        WHERE owner_id = ? AND day > ? AND plan IS NOT NULL AND result IS NULL
+        ORDER BY day LIMIT 1
+      `).bind(owner, day).first());
+    },
+    async changeResult(day, update) {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const row = await readDay(day);
+        const previous = unpack(row);
+        const next = update(previous);
+        if (next === previous.result) return previous;
+        const saved = await db.prepare(`
+          UPDATE workout_days SET result = ?
+          WHERE owner_id = ? AND day = ? AND plan IS ? AND result IS ?
+          RETURNING day, plan, result
+        `).bind(JSON.stringify(next), owner, day, row.plan, row.result).first();
+        if (saved) return unpack(saved);
+      }
+      throw new HttpError(409, 'conflict', 'The workout changed. Refresh and try again.');
+    },
+    async save(day, part, data) {
+      const column = part === 'plan' ? 'plan' : 'result';
+      const row = await db.prepare(`
+        INSERT INTO workout_days (owner_id, day, ${column}) VALUES (?, ?, ?)
+        ON CONFLICT (owner_id, day) DO UPDATE SET ${column} = excluded.${column}
+        RETURNING day, plan, result
+      `).bind(owner, day, JSON.stringify(data)).first();
+      return unpack(row);
+    },
+    remove(day) {
+      return db.prepare('DELETE FROM workout_days WHERE owner_id = ? AND day = ?').bind(owner, day).run();
+    },
+    async listExercises() {
+      const { results } = await db.prepare(
+        'SELECT id, name FROM workout_exercises WHERE owner_id = ? ORDER BY name COLLATE NOCASE, id'
+      ).bind(owner).all();
       return results;
     },
-    get(id) {
-      return db.prepare('SELECT ' + columns + ' FROM workout_sessions WHERE owner_id = ? AND id = ?')
-        .bind(owner, id).first();
+    addExercise(name) {
+      return db.prepare('INSERT INTO workout_exercises (owner_id, id, name) VALUES (?, ?, ?) RETURNING id, name')
+        .bind(owner, crypto.randomUUID(), name).first();
     },
-    update(id, { day, name, amount }) {
-      return db.prepare(
-        'UPDATE workout_sessions SET day = ?, name = ?, duration_minutes = ? WHERE owner_id = ? AND id = ? RETURNING ' +
-          columns
-      ).bind(day, name, amount, owner, id).first();
+    editExercise(id, name) {
+      return db.prepare('UPDATE workout_exercises SET name = ? WHERE owner_id = ? AND id = ? RETURNING id, name')
+        .bind(name, owner, id).first();
     },
-    remove(id) {
-      return db.prepare('DELETE FROM workout_sessions WHERE owner_id = ? AND id = ?').bind(owner, id).run();
+    removeExercise(id) {
+      return db.prepare('DELETE FROM workout_exercises WHERE owner_id = ? AND id = ?').bind(owner, id).run();
     },
-    recordCreation: creationLog(db, owner, [insertSessions]),
   };
 }

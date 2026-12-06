@@ -1,0 +1,41 @@
+<section x-cloak x-show="editingIngredients" aria-labelledby="ingredient-title">
+  {{backControl}}
+  <div class="page-heading">
+    <div><h1 id="ingredient-title" x-ref="ingredientTitle" tabindex="-1">Edit recipe ingredients</h1><p x-text="recipe.name || 'New recipe'"></p></div>
+  </div>
+  <div class="split-editor form-controls">
+    {{ingredientList}}
+    <form class="editor-form" aria-label="Ingredient" @submit.prevent="saveIngredient">
+      <h2 x-text="ingredientHeading"></h2>
+      <label>Ingredient source
+        <select x-model="ingredientSource" x-ref="ingredientSource">
+          <option value="product">Product catalog</option>
+          <option value="manual">Custom ingredient</option>
+        </select>
+      </label>
+      <div x-show="!manualIngredient">
+        <label>Search products<input type="search" x-model="productSearch"></label>
+        <p x-show="!matchingProducts.length" x-text="productPickerMessage"></p>
+        {{productPicker}}
+      </div>
+      <label x-show="ingredientUnit">Measure in
+        <select x-model="ingredientMeasure" :disabled="!ingredientUnit">
+          <option value="grams">Grams</option>
+          <option value="units" x-text="ingredientUnitLabel"></option>
+        </select>
+      </label>
+      <label x-show="!ingredientUsesUnits">Ingredient weight, g<input type="number" min="0.01" max="{{gramsLimit}}" step="0.01" x-model="ingredientDraft.grams" :disabled="ingredientUsesUnits" required></label>
+      <label x-show="ingredientUsesUnits">Ingredient quantity<input type="number" min="0.000001" step="any" x-model="ingredientDraft.units" :disabled="!ingredientUsesUnits" required></label>
+      <p x-show="ingredientConversion" x-text="ingredientConversion"></p>
+      <fieldset class="nutrient-grid" x-show="manualIngredient" :disabled="!manualIngredient">
+        <legend>Nutrition per 100 g</legend>
+        <label class="ingredient-name-field">Ingredient name<input maxlength="{{catalogNameLimit}}" x-model="ingredientDraft.name" required></label>
+        <label>Calories, kcal<input type="number" min="0" max="{{caloriesPer100Limit}}" step="0.01" x-model="ingredientDraft.per100.calories" required></label>
+        <label>Protein, g<input type="number" min="0" max="{{macrosPer100Limit}}" step="0.01" x-model="ingredientDraft.per100.protein_g" required></label>
+        <label>Fat, g<input type="number" min="0" max="{{macrosPer100Limit}}" step="0.01" x-model="ingredientDraft.per100.fat_g" required></label>
+        <label>Carbs, g<input type="number" min="0" max="{{macrosPer100Limit}}" step="0.01" x-model="ingredientDraft.per100.carbs_g" required></label>
+      </fieldset>
+      <div class="form-actions"><button class="button button-primary" type="submit" :disabled="ingredientSaveDisabled">Save ingredient</button></div>
+    </form>
+  </div>
+</section>

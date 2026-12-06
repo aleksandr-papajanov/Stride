@@ -1,42 +1,60 @@
-import { creationLog } from '../../shared/diary/creation-log.mjs';
+import { and, between, eq, sql } from 'drizzle-orm';
+import { creationLog } from '../../platform/storage/creation-log.mjs';
+import { recordCreator } from '../../platform/storage/record-creation.mjs';
+import { mealKind } from './contract.mjs';
+import { nutritionEntries as meals } from './schema.mjs';
 
-const columns = "id, 'food' AS kind, day, name, calories AS amount";
+const columns = {
+  id: meals.id,
+  kind: sql`'food'`,
+  day: meals.day,
+  name: meals.name,
+  amount: meals.calories,
+  details: meals.details,
+};
+
+export function unpackMeal(row) {
+  if (!row) return row;
+  const { details, ...entry } = row;
+  return details ? { ...entry, details: JSON.parse(details) } : entry;
+}
 
 export function insertMeals(db, { owner, operationId, attempt, payload }) {
   return db.prepare(`
-    INSERT INTO nutrition_entries (owner_id, id, day, name, calories, created_at, operation_order, entry_order)
+    INSERT INTO nutrition_entries (owner_id, id, day, name, calories, created_at, operation_order, entry_order, details)
     SELECT o.owner_id, json_extract(i.value, '$.id'), json_extract(i.value, '$.day'),
-      json_extract(i.value, '$.name'), json_extract(i.value, '$.amount'), o.created_at, o.rowid, CAST(i.key AS INTEGER)
-    FROM journal_operations AS o, json_each(?) AS i
+      json_extract(i.value, '$.name'), json_extract(i.value, '$.amount'), o.created_at, o.rowid,
+      CAST(i.key AS INTEGER), json_extract(i.value, '$.details')
+    FROM creation_operations AS o, json_each(?) AS i
     WHERE o.owner_id = ? AND o.operation_id = ? AND o.attempt = ? AND o.added > 0
       AND json_extract(i.value, '$.kind') = 'food'
   `).bind(payload, owner, operationId, attempt);
 }
 
-export function mealRepository(db, owner) {
+export function mealRepository(db, orm, owner, resolve) {
+  const owned = eq(meals.ownerId, owner);
+  const ownedId = (id) => and(owned, eq(meals.id, id));
+  const get = async (id) => unpackMeal(await orm.select(columns).from(meals).where(ownedId(id)).get());
+  const log = creationLog(db, owner, [insertMeals]);
+  const create = recordCreator(log, mealKind, { resolve, get });
+
   return {
     async list(from, to) {
-      const byDay = from === undefined ? '' : ' AND day BETWEEN ? AND ?';
-      const params = from === undefined ? [owner] : [owner, from, to];
-      const { results } = await db.prepare(
-        'SELECT ' + columns + ' FROM nutrition_entries WHERE owner_id = ?' + byDay +
-          ' ORDER BY created_at, operation_order, entry_order, id'
-      ).bind(...params).all();
-      return results;
+      const byDay = from === undefined ? undefined : between(meals.day, from, to);
+      const rows = await orm.select(columns).from(meals).where(and(owned, byDay))
+        .orderBy(meals.createdAt, meals.operationOrder, meals.entryOrder, meals.id).all();
+      return rows.map(unpackMeal);
     },
-    get(id) {
-      return db.prepare('SELECT ' + columns + ' FROM nutrition_entries WHERE owner_id = ? AND id = ?')
-        .bind(owner, id).first();
-    },
-    update(id, { day, name, amount }) {
-      return db.prepare(
-        'UPDATE nutrition_entries SET day = ?, name = ?, calories = ? WHERE owner_id = ? AND id = ? RETURNING ' +
-          columns
-      ).bind(day, name, amount, owner, id).first();
+    get,
+    async update(id, { day, name, amount, details }) {
+      const row = await orm.update(meals).set({
+        day, name, calories: amount, details: JSON.stringify(details),
+      }).where(ownedId(id)).returning(columns).get();
+      return unpackMeal(row);
     },
     remove(id) {
-      return db.prepare('DELETE FROM nutrition_entries WHERE owner_id = ? AND id = ?').bind(owner, id).run();
+      return orm.delete(meals).where(ownedId(id)).run();
     },
-    recordCreation: creationLog(db, owner, [insertMeals]),
+    ...create,
   };
 }

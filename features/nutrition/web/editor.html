@@ -1,24 +1,54 @@
-<wa-card class="entry-card" appearance="outlined" x-data="entryEditor" data-kind="{{kind}}" data-api="{{api}}" data-add="Добавить еду" data-empty="Пока нет записей о еде" data-unit="ккал" @entry-deleted.window="resetDeletedEntry">
-  <h2>Питание</h2>
-  <form @submit.prevent="save">
-    <wa-input name="name" label="Блюдо или продукт" placeholder="Например, овсянка" maxlength="{{nameMaxLength}}" required
-      x-ref="nameInput" x-model="name" :disabled="controlsDisabled"></wa-input>
-    <wa-input name="amount" label="Калории, ккал" placeholder="350" type="number" min="{{min}}" max="{{max}}"
-      step="1" inputmode="numeric" required x-model.number="amount" :disabled="controlsDisabled"></wa-input>
+<div class="entry-card form-controls meal-editor split-editor" x-data="mealEditor"
+  data-kind="{{kind}}" data-api="{{api}}" data-add="Add food" data-empty="No meal entries yet"
+  @entry-deleted.window="resetDeletedEntry">
+  {{mealList}}
+  <form class="editor-form" aria-label="Meal entry" @submit.prevent="save">
+    <h2 x-text="formHeading">New entry</h2>
+    <label>Source
+      <select name="source" x-ref="sourceInput" :value="sourceType" :disabled="controlsDisabled" @change="changeSource">
+        <option value="manual">Manual entry</option>
+        <option value="product">Product from catalog</option>
+        <option value="recipe">Recipe from catalog</option>
+      </select>
+    </label>
+    <div x-cloak x-show="usesCatalog">
+      <label>Catalog item
+        <select name="catalog_id" x-model="sourceId" :disabled="controlsDisabled" @change="resetMeasure">
+          <option value="">Select an item</option>
+          <template x-for="item in choices" :key="item.id">
+            <option :value="item.id" x-text="choiceLabel(item)"></option>
+          </template>
+        </select>
+      </label>
+      <p x-show="catalogError" x-text="catalogError" role="status"></p>
+      <a :href="catalogHref" x-text="catalogLabel"></a>
+    </div>
+    <label x-show="manual">Meal or product name
+      <input name="name" x-ref="nameInput" x-model="name" maxlength="{{nameMaxLength}}" :disabled="controlsDisabled">
+    </label>
+    <label x-show="selectedUnit">Measure in
+      <select x-model="measure" :disabled="controlsDisabled || !selectedUnit">
+        <option value="grams">Grams</option>
+        <option value="units" x-text="selectedUnitLabel"></option>
+      </select>
+    </label>
+    <label x-show="usesUnits">Portion quantity
+      <input name="units" type="number" min="0.000001" step="any" x-model="units" :disabled="controlsDisabled || !usesUnits">
+    </label>
+    <label x-show="!usesUnits">Portion weight, g
+      <input name="grams" type="number" min="0.01" max="{{gramsLimit}}" step="0.01" x-model="grams" :disabled="controlsDisabled || usesUnits">
+    </label>
+    <fieldset class="nutrient-grid" x-cloak x-show="manual">
+      <legend>Nutrition for the full portion</legend>
+      <label>Calories, kcal<input name="calories" type="number" min="{{min}}" max="{{max}}" step="0.01" x-model="nutrition.calories" :disabled="controlsDisabled"></label>
+      <label>Protein, g<input name="protein_g" type="number" min="0" step="0.01" x-model="nutrition.protein_g" :disabled="controlsDisabled"></label>
+      <label>Fat, g<input name="fat_g" type="number" min="0" step="0.01" x-model="nutrition.fat_g" :disabled="controlsDisabled"></label>
+      <label>Carbs, g<input name="carbs_g" type="number" min="0" step="0.01" x-model="nutrition.carbs_g" :disabled="controlsDisabled"></label>
+    </fieldset>
+    <p x-cloak x-show="portionLabel" x-text="portionLabel" role="status"></p>
     <div class="form-actions">
-      <wa-button type="submit" variant="brand" :disabled="controlsDisabled" x-text="submitLabel">Добавить еду</wa-button>
-      <wa-button type="button" appearance="plain" x-cloak x-show="showCancel" :disabled="busy" @click="reset">Отмена</wa-button>
+      <button class="button button-primary" type="submit" :disabled="controlsDisabled" x-text="submitLabel">Add food</button>
+      <button class="text-button" type="button" x-cloak x-show="showCancel" :disabled="busy" @click="reset">Cancel</button>
     </div>
   </form>
-  <ul x-cloak>
-    <li class="empty" x-show="showEmpty" x-text="emptyLabel"></li>
-    <template x-for="entry in sectionEntries" :key="entry.id">
-      <li>
-        <span class="entry-name" x-text="entry.name"></span>
-        <small x-text="amountLabel(entry.amount)"></small>
-        <wa-button size="s" appearance="plain" :disabled="busy" @click="edit(entry)">Изменить</wa-button>
-        <wa-button size="s" appearance="plain" :disabled="busy" @click="deleteEntry(entry)">Удалить</wa-button>
-      </li>
-    </template>
-  </ul>
-</wa-card>
+</div>

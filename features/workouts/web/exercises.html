@@ -1,0 +1,17 @@
+<main class="workout-page" x-data="exerciseCatalog">
+  <div class="page-heading"><h1>Exercises</h1></div>
+  <div class="load-feedback">
+    <p class="page-status" role="status" x-text="message"></p>
+    <button class="text-button" type="button" x-cloak x-show="showRetry" @click="load">Retry</button>
+  </div>
+  <div class="load-slot workout-editor-slot" data-loading="true" :data-loading="!loaded && !showRetry" :aria-busy="busy">
+    <div class="split-editor form-controls" x-cloak x-show="loaded">
+      {{exerciseList}}
+      <form class="editor-form" aria-label="Exercise" @submit.prevent="save">
+        <h2 x-text="heading"></h2>
+        <label>Exercise name<input x-ref="exerciseName" x-model="name" maxlength="{{exerciseNameLimit}}" placeholder="e.g. Leg press" required :disabled="busy"></label>
+        <div class="form-actions"><button class="button button-primary" type="submit" :disabled="busy" x-text="saveLabel"></button></div>
+      </form>
+    </div>
+  </div>
+</main>

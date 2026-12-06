@@ -1,24 +1,55 @@
-<wa-card class="entry-card" appearance="outlined" x-data="entryEditor" data-kind="{{kind}}" data-api="{{api}}" data-add="Добавить тренировку" data-empty="Пока нет тренировок" data-unit="мин" @entry-deleted.window="resetDeletedEntry">
-  <h2>Тренировки</h2>
-  <form @submit.prevent="save">
-    <wa-input name="name" label="Вид тренировки" placeholder="Например, силовая" maxlength="{{nameMaxLength}}" required
-      x-ref="nameInput" x-model="name" :disabled="controlsDisabled"></wa-input>
-    <wa-input name="amount" label="Длительность, мин" placeholder="45" type="number" min="{{min}}" max="{{max}}"
-      step="1" inputmode="numeric" required x-model.number="amount" :disabled="controlsDisabled"></wa-input>
-    <div class="form-actions">
-      <wa-button type="submit" variant="brand" :disabled="controlsDisabled" x-text="submitLabel">Добавить тренировку</wa-button>
-      <wa-button type="button" appearance="plain" x-cloak x-show="showCancel" :disabled="busy" @click="reset">Отмена</wa-button>
-    </div>
-  </form>
-  <ul x-cloak>
-    <li class="empty" x-show="showEmpty" x-text="emptyLabel"></li>
-    <template x-for="entry in sectionEntries" :key="entry.id">
-      <li>
-        <span class="entry-name" x-text="entry.name"></span>
-        <small x-text="amountLabel(entry.amount)"></small>
-        <wa-button size="s" appearance="plain" :disabled="busy" @click="edit(entry)">Изменить</wa-button>
-        <wa-button size="s" appearance="plain" :disabled="busy" @click="deleteEntry(entry)">Удалить</wa-button>
-      </li>
-    </template>
-  </ul>
-</wa-card>
+<main class="workout-page" x-data="workoutEditor">
+  {{backControl}}
+  <div class="page-heading">
+    <div><h1 x-text="heading">Edit workout</h1><p class="date-line" x-text="dateLabel"></p></div>
+  </div>
+  <div class="load-feedback">
+    <p class="page-status" role="status" x-ref="workoutStatus" tabindex="-1" x-text="message"></p>
+    <button class="text-button" type="button" x-cloak x-show="showRetry" @click="load">Retry</button>
+  </div>
+  <div class="load-slot workout-editor-slot" data-loading="true" :data-loading="!loaded && !showRetry" :aria-busy="busy">
+    <form class="workout-form form-controls" aria-label="Workout" x-cloak x-show="loaded" @submit.prevent="save">
+      <div class="split-editor">
+        {{exerciseList}}
+        <div class="workout-details">
+          <section class="editor-form">
+            <h2>Workout details</h2>
+            <label class="inline-check" x-show="recordingResult"><input type="checkbox" x-model="skipWorkout" :disabled="busy || !recordingResult"> Skip whole workout</label>
+            <div class="nutrient-grid" x-show="!skippedWorkout">
+              <label>Start time<input type="time" x-model="draft.start_time" :disabled="busy || skippedWorkout"></label>
+              <label>Duration, min<input type="number" min="1" max="{{durationMax}}" step="1" x-model="draft.duration_minutes" :disabled="busy || skippedWorkout"></label>
+            </div>
+            <label>Workout notes<textarea rows="2" maxlength="{{noteLimit}}" x-model="draft.notes" :disabled="busy"></textarea></label>
+          </section>
+          <template x-if="showSelected">
+            <section class="editor-form">
+              <h2 x-text="selected.name"></h2>
+              <label x-show="recordingResult">Exercise outcome
+                <select x-model="selected.outcome" :disabled="busy || !recordingResult">
+                  <option value="pending">Not logged</option>
+                  <option value="completed">Completed</option>
+                  <option value="partial">Partially completed</option>
+                  <option value="skipped">Skipped</option>
+                </select>
+              </label>
+              <div class="workout-sets" x-show="!skippedExercise">
+                <template x-for="(set, index) in selected.sets" :key="set.key">
+                  <fieldset class="workout-set" :disabled="busy || skippedExercise">
+                    <legend x-text="setLabel(index)"></legend>
+                    <p class="workout-planned-set" x-show="plannedSetLabel(index)" x-text="plannedSetLabel(index)"></p>
+                    <label>Reps<input type="number" min="1" max="{{repetitionLimit}}" step="1" x-model="set.reps" @input="recordSelected"></label>
+                    <label>Weight, kg<input type="number" min="0" max="{{weightLimit}}" step="any" placeholder="Bodyweight" x-model="set.weight_kg" @input="recordSelected"></label>
+                    <button class="icon-action" type="button" :aria-label="removeSetLabel(index)" @click="removeSet(set.key)">×</button>
+                  </fieldset>
+                </template>
+                <button class="button" type="button" :disabled="cannotAddSet" @click="addSet">Add set</button>
+              </div>
+              <label>Exercise notes<textarea rows="2" maxlength="{{noteLimit}}" x-model="selected.notes" :disabled="busy"></textarea></label>
+            </section>
+          </template>
+        </div>
+      </div>
+      <button class="button button-primary diary-edit" type="submit" :disabled="busy" x-text="saveLabel">Save workout</button>
+    </form>
+  </div>
+</main>

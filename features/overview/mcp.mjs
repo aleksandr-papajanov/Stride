@@ -1,19 +1,25 @@
-import { entrySchema } from '../../shared/diary/contract.mjs';
-import { diaryTools } from '../../shared/diary/tools.mjs';
-import { mealKind } from '../nutrition/contract.mjs';
-import { caloriesSchema } from '../nutrition/mcp.mjs';
-import { workoutKind } from '../workouts/contract.mjs';
-import { durationSchema } from '../workouts/mcp.mjs';
-import { overviewApi } from './contract.mjs';
+import { apiTool } from '../../platform/mcp/api-tool.mjs';
+import { datedBatchSchema, daySchema, objectSchema } from '../../platform/mcp/schema.mjs';
+import { mealToolEntries } from '../nutrition/mcp-schemas.mjs';
+import { overviewApiPath, overviewBatchLimit, overviewSummaryPath } from './contract.mjs';
 
-export const overviewTools = diaryTools({
-  path: overviewApi,
-  items: {
-    oneOf: [entrySchema(caloriesSchema, mealKind), entrySchema(durationSchema, workoutKind)],
-  },
-  subject: 'еду и тренировки',
-  listName: 'list_journal_day',
-  listTitle: 'Показать дневник за день',
-  addName: 'add_journal_entries',
-  addTitle: 'Добавить записи в дневник',
-});
+export const overviewTools = [
+  apiTool(overviewSummaryPath, {
+    name: 'list_overview_day',
+    title: 'Show daily overview',
+    description: 'Shows daily nutrition totals, workout status, and the next planned workout.',
+    annotations: { readOnlyHint: true },
+    inputSchema: objectSchema({ day: daySchema }),
+  }, (request, { day }) => request('?' + new URLSearchParams({ day }))),
+  apiTool(overviewApiPath, {
+    name: 'add_overview_entries',
+    title: 'Add meals',
+    description: 'Adds meals in a single batch. Use the workout tools to plan or record a workout for a date. ' +
+      'Label calorie estimates. On retry, reuse the same batch_id.',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: datedBatchSchema({ oneOf: mealToolEntries }, overviewBatchLimit),
+  }, async (request, input) => {
+    const { day, added, replayed } = await request('/batch', 'POST', input);
+    return { day, added: replayed ? 0 : added, already_saved: replayed ? input.entries.length : input.entries.length - added };
+  }, ' On retry, reuse the same batch_id.'),
+];

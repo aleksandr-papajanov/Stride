@@ -1,0 +1,21 @@
+<main class="nutrition-page" x-data="nutritionSettings">
+  <div class="page-heading"><h1>Settings</h1></div>
+  <section class="chart-panel" id="nutrition-goals" aria-labelledby="goals-heading">
+    <h2 id="goals-heading">Nutrition goals</h2>
+    <p>These daily goals apply to your account. Clear a field to remove its goal.</p>
+    <form class="form-controls" @submit.prevent="save">
+      <fieldset class="nutrient-grid" :disabled="busy || !loaded">
+        <legend>Daily targets</legend>
+        <label>Calories, kcal<input type="number" min="0" max="100000" step="any" x-model="draft.calories"></label>
+        <label>Protein, g<input type="number" min="0" max="100000" step="any" x-model="draft.protein_g"></label>
+        <label>Fat, g<input type="number" min="0" max="100000" step="any" x-model="draft.fat_g"></label>
+        <label>Carbs, g<input type="number" min="0" max="100000" step="any" x-model="draft.carbs_g"></label>
+      </fieldset>
+      <div class="form-actions">
+        <button class="button button-primary" type="submit" :disabled="busy || !loaded">Save goals</button>
+        <button class="button" type="button" x-cloak x-show="!loaded && !busy" @click="load">Retry</button>
+      </div>
+      <p class="page-status" role="status" x-cloak x-show="message" x-text="message"></p>
+    </form>
+  </section>
+</main>

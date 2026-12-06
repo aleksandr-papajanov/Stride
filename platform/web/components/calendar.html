@@ -1,0 +1,19 @@
+<section class="calendar-panel" aria-label="{{calendarLabel}}">
+  <div class="calendar-heading">
+    <strong x-cloak x-text="calendarLabel"></strong>
+    <button class="text-button" type="button" :disabled="busy" @click="selectToday">Today</button>
+  </div>
+  <div class="calendar-strip">
+    <button class="calendar-arrow" type="button" aria-label="Previous week" :disabled="busy" @click="shiftWeek(-1)">‹</button>
+    <div class="calendar-days">
+      <template x-for="tile in calendarTiles" :key="tile.day">
+        <button class="calendar-day" type="button" :aria-current="tile.selected" :aria-label="tile.label" :disabled="busy" @click="selectDay(tile.day)">
+          <span x-text="tile.weekday"></span>
+          <strong x-text="tile.number"></strong>
+          <i class="calendar-dot" :class="{ 'has-entries': tile.hasEntries, 'planned': tile.status === 'planned', 'skipped': tile.status === 'skipped' }" aria-hidden="true"></i>
+        </button>
+      </template>
+    </div>
+    <button class="calendar-arrow" type="button" aria-label="Next week" :disabled="busy" @click="shiftWeek(1)">›</button>
+  </div>
+</section>

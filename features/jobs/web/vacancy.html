@@ -1,0 +1,36 @@
+<main class="vacancy-page" x-data="jobVacancy">
+  {{backControl}}
+  <div class="load-slot vacancy-details-slot" data-loading="true" :data-loading="loading" :aria-busy="loading">
+    <p class="page-status" role="status" x-text="message"></p>
+    <template x-if="vacancy">
+      <div>
+        <header class="vacancy-heading">
+          <h1 x-text="vacancy.title"></h1>
+          <p><span x-text="vacancy.employer"></span> · <span x-text="vacancy.location"></span></p>
+          <div class="form-actions">
+            <a class="button button-primary" :href="vacancy.source_url" target="_blank" rel="noopener noreferrer"
+              x-text="sourceLabel"></a>
+            <a class="text-button" x-show="hasSeparatePlatsbankenLink" :href="vacancy.platsbanken_url"
+              target="_blank" rel="noopener noreferrer">Open in Platsbanken</a>
+          </div>
+        </header>
+        <div class="vacancy-content">
+          <section class="chart-panel" aria-labelledby="vacancy-notes">
+            <h2 id="vacancy-notes">Agent notes</h2>
+            <p class="job-notes" x-text="vacancy.notes"></p>
+          </section>
+          <section class="chart-panel" aria-labelledby="vacancy-facts">
+            <h2 id="vacancy-facts">Vacancy details</h2>
+            <dl class="vacancy-facts">
+              <div><dt>Search profile</dt><dd x-text="vacancy.profile_name"></dd></div>
+              <div><dt>Status</dt><dd x-text="statusLabel"></dd></div>
+              <div><dt>Added</dt><dd x-text="addedDate"></dd></div>
+              <div x-show="vacancy.posted_on"><dt>Published</dt><dd x-text="vacancy.posted_on"></dd></div>
+              <div x-show="vacancy.deadline"><dt>Apply by</dt><dd x-text="vacancy.deadline"></dd></div>
+            </dl>
+          </section>
+        </div>
+      </div>
+    </template>
+  </div>
+</main>

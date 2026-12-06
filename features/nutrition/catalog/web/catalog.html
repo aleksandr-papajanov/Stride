@@ -1,0 +1,12 @@
+<main class="nutrition-page" x-data="nutritionCatalog" data-catalog="{{catalog}}">
+  <div class="page-heading" x-show="!editingIngredients"><h1>{{title}}</h1></div>
+  <div class="load-feedback">
+    <p class="page-status" role="status" x-text="message"></p>
+    <button class="text-button" type="button" x-cloak x-show="showRetry" @click="load">Retry</button>
+  </div>
+  <div class="split-editor form-controls" x-show="!editingIngredients">
+    {{catalogList}}
+    {{form}}
+  </div>
+  {{ingredientEditor}}
+</main>

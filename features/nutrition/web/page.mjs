@@ -1,18 +1,54 @@
-import { diaryPage } from '../../../shared/diary/web/pages.mjs';
-import { calorieLimits, mealKind, nutritionApiPath } from '../contract.mjs';
+import { readFile } from 'node:fs/promises';
+import { renderTemplate } from '../../../platform/web/assets.mjs';
+import { renderCalendar } from '../../../platform/web/components/calendar.mjs';
+import { renderBackControl } from '../../../platform/web/components/back-control.mjs';
+import { renderEditorList } from '../../../platform/web/components/editor-list.mjs';
+import { calorieLimits, gramsLimit, mealKind, mealNameLimit, nutritionApiPath } from '../contract.mjs';
 
-const unit = 'ккал';
-export const nutritionSection = {
-  values: { kind: mealKind, api: nutritionApiPath, ...calorieLimits },
-  editor: new URL('editor.html', import.meta.url),
-  stats: new URL('stats.html', import.meta.url),
-};
-export const nutritionWeek = { kind: mealKind, unit, label: 'ккал из еды' };
+const read = (file) => readFile(new URL(file, import.meta.url), 'utf8');
 
-export const nutritionPage = diaryPage({
+export const nutritionPage = {
   path: '/nutrition',
-  title: 'Питание',
-  api: nutritionApiPath,
-  sections: [nutritionSection],
-  week: nutritionWeek,
-});
+  title: 'Nutrition',
+  async renderPage() {
+    const [page, calendar] = await Promise.all([read('diary.html'), renderCalendar('Nutrition calendar')]);
+    return renderTemplate(page, { calendar, api: nutritionApiPath, kind: mealKind });
+  },
+};
+
+export const nutritionEditPage = {
+  path: '/nutrition/edit',
+  section: nutritionPage.path,
+  title: 'Edit meals',
+  async renderPage() {
+    const [page, editor] = await Promise.all([
+      read('manage.html'), read('editor.html'),
+    ]);
+    return renderTemplate(page, {
+      api: nutritionApiPath,
+      kind: mealKind,
+      backControl: renderBackControl('Back to diary', { href: nutritionPage.path, binding: "dayHref('/nutrition')" }),
+      editor: renderTemplate(editor, {
+        mealList: renderEditorList({
+          id: 'meal-list-title', title: 'Nutrition', loading: '!loaded && !showRetry',
+          create: { label: 'Add entry', action: 'newMeal', disabled: 'controlsDisabled' },
+          empty: { show: 'showEmpty', binding: 'emptyLabel' },
+          rows: {
+            each: 'entry in sectionEntries', key: 'entry.id', selected: 'editId === entry.id', disabled: 'busy',
+            select: 'edit(entry)', label: 'entry.name', details: 'detailsLabel(entry)',
+            remove: { label: 'deleteLabel(entry)', action: 'deleteEntry(entry)' },
+          },
+        }),
+        kind: mealKind, api: nutritionApiPath, nameMaxLength: mealNameLimit, gramsLimit, ...calorieLimits,
+      }),
+    });
+  },
+};
+
+export const nutritionSettingsPage = {
+  path: '/nutrition/settings',
+  section: nutritionPage.path,
+  title: 'Settings',
+  inSubmenu: true,
+  renderPage: () => read('settings.html'),
+};

@@ -1,0 +1,47 @@
+.diary-content { display: grid; gap: var(--section-gap); }
+.nutrition-chart-slot { --slot-size: calc(clamp(5rem, 12vw, 8rem) + 6.5rem); }
+.nutrition-entry-slot { margin-top: var(--space-3); }
+.nutrition-entry-heading { flex-wrap: nowrap; }
+@media (max-width: 30rem) {
+  .nutrition-chart-slot { --slot-size: calc(clamp(5rem, 12vw, 8rem) + 9rem); }
+}
+
+.daily-bars {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  text-align: center;
+}
+.daily-bar dt { color: var(--color-secondary); font-weight: var(--weight-semibold); font-size: var(--text-label); }
+.daily-bar dd { margin: 0; }
+.daily-track {
+  position: relative;
+  width: min(60%, var(--space-12));
+  height: clamp(5rem, 12vw, 8rem);
+  margin: var(--space-3) auto;
+  border-radius: var(--radius-small);
+  background: var(--color-surface-subtle);
+}
+.daily-fill, .daily-excess { position: absolute; inset-inline: 0; border-radius: var(--space-1); }
+.daily-fill { bottom: 0; background: var(--color-accent); }
+.daily-excess { background: var(--color-excess-fill); }
+.daily-marker {
+  position: absolute;
+  inset-inline: calc(-1 * var(--space-1));
+  border-top: 2px solid var(--color-text);
+}
+.daily-actual, .daily-bar small { display: block; overflow-wrap: anywhere; }
+.daily-bar small { line-height: 1.25; margin-top: var(--space-1); }
+.daily-actual { font-size: var(--text-label); font-variant-numeric: tabular-nums; }
+.daily-delta.is-over { color: var(--color-excess); }
+
+.meal-list { margin-top: 0; }
+.meal-list li { justify-content: space-between; min-height: var(--action-size); padding-block: var(--space-3); }
+.meal-energy { font-size: var(--text-label); font-weight: var(--weight-semibold); color: var(--color-secondary); }
+
+#nutrition-goals form { margin-top: var(--space-5); }
+.ingredient-summary li { justify-content: space-between; }
+.ingredient-summary .button { margin-top: var(--space-3); }
+.product-picker { max-height: 12rem; }
+.ingredient-name-field { grid-column: 1 / -1; }

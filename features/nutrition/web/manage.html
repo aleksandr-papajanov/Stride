@@ -1,0 +1,11 @@
+<main class="nutrition-page" x-data="dateView" data-api="{{api}}" data-week-kind="{{kind}}">
+  {{backControl}}
+  <div class="page-heading">
+    <div><h1>Edit meals</h1><p class="date-line" x-text="dayLabel"></p></div>
+  </div>
+  <div class="load-feedback">
+    <p class="page-status" role="status" x-text="message"></p>
+    <button class="text-button" type="button" x-cloak x-show="showRetry" @click="load">Retry</button>
+  </div>
+  {{editor}}
+</main>

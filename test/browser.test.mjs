@@ -3,13 +3,13 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Miniflare } from 'miniflare';
 import { chromium } from 'playwright';
-import { migrations, statements } from './migrations.mjs';
+import { migrations, statements } from '../scripts/migrations.mjs';
 
 const staging = process.env.STRIDE_STAGING_URL;
 const storageState = process.env.STRIDE_STAGING_STORAGE_STATE;
 
-async function startTestSite(t) {
-  if (staging || storageState) {
+async function startTestSite(t, { localOnly = false } = {}) {
+  if (!localOnly && (staging || storageState)) {
     assert.ok(staging && storageState, 'Set both STRIDE_STAGING_URL and STRIDE_STAGING_STORAGE_STATE.');
     return { origin: staging, storageState };
   }
@@ -24,89 +24,500 @@ async function startTestSite(t) {
   });
   t.after(() => worker.dispose());
   const db = await worker.getD1Database('DB');
-  for (const migration of migrations.slice(0, -1)) {
+  for (const migration of migrations) {
     await db.batch(statements(migration).map((sql) => db.prepare(sql)));
   }
-  await db.prepare(
-    'INSERT INTO journal_entries (owner_id, id, kind, day, name, amount, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-  ).bind('local-browser-test', 'e289d6d1-1f12-4049-98ad-825e78608ab8', 'food', '2020-01-02', 'Старая тестовая запись', 42, 900).run();
-  await db.batch(statements(migrations.at(-1)).map((sql) => db.prepare(sql)));
-  assert.deepEqual(await db.prepare(
-    'SELECT owner_id, calories, created_at FROM nutrition_entries'
-  ).first(), { owner_id: 'local-browser-test', calories: 42, created_at: 900 });
   return {
     origin: (await worker.ready).origin,
     extraHTTPHeaders: { 'oai-authenticated-user-id': 'local-browser-test' },
   };
 }
 
-test('browser edits and deletes entries, and sees a meal added through MCP', { timeout: 60000 }, async (t) => {
-  const { origin, ...contextOptions } = await startTestSite(t);
+test('overview shows read-only daily totals, a planned workout, and a paginated agent journal', { timeout: 60000 }, async (t) => {
+  const { origin, ...contextOptions } = await startTestSite(t, { localOnly: true });
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const context = await browser.newContext({ baseURL: origin, ...contextOptions });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: origin, ...contextOptions });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-
-  const suffix = crypto.randomUUID().slice(0, 8);
-  const foodName = 'Тест MCP ' + suffix;
-  const workoutName = 'Тест формы ' + suffix;
-  const updatedName = 'Тест изменения ' + suffix;
-  const workoutCard = page.locator('.entry-card').filter({ hasText: 'Тренировки' });
-  const nameInput = workoutCard.locator('wa-input[name="name"] input');
-  const durationInput = workoutCard.locator('wa-input[name="amount"] input');
-  const submit = workoutCard.locator('wa-button[type="submit"]');
-
-  await page.goto('/');
-  const day = await page.locator('#date').evaluate((element) => element.value);
-  const addFood = await page.request.post('/mcp', {
-    data: {
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'tools/call',
-      params: {
-        name: 'nutrition_add_meals',
-        arguments: { day, batch_id: crypto.randomUUID(), entries: [{ name: foodName, amount: 350 }] },
-      },
-    },
+  const day = '2026-12-06';
+  const headers = { 'X-Forma-Request': '1' };
+  const plan = await page.request.put('/api/workouts/' + day + '/plan', { headers, data: {
+    start_time: '18:30', duration_minutes: 45, exercises: [],
+  } });
+  assert.ok(plan.ok(), await plan.text());
+  const future = await page.request.put('/api/workouts/2026-12-10/plan', { headers, data: {
+    start_time: '17:00', duration_minutes: 35, exercises: [],
+  } });
+  assert.ok(future.ok(), await future.text());
+  const tool = async (name, args) => {
+    const response = await page.request.post('/mcp', { data: {
+      jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args },
+    } });
+    const { result } = await response.json();
+    assert.equal(result.isError, false, result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  };
+  const breakfast = await tool('journal_start_task', { title: 'Log breakfast' });
+  await tool('nutrition_list_products', breakfast);
+  await tool('nutrition_add_meals', {
+    ...breakfast, day, batch_id: crypto.randomUUID(),
+    entries: [{ name: 'Oatmeal', grams: 250, nutrition: { calories: 350, protein_g: 10, fat_g: 8, carbs_g: 56 } }],
   });
-  assert.equal(addFood.status(), 200);
-  const { result } = await addFood.json();
-  assert.equal(result.isError, false);
-  assert.equal(JSON.parse(result.content[0].text).added, 1);
+  await tool('journal_finish_task', { ...breakfast, summary: 'Logged oatmeal for breakfast.' });
+  for (let index = 1; index <= 8; index++) {
+    const task = await tool('journal_start_task', { title: 'Review workouts ' + index });
+    await tool('workouts_get_day', { ...task, day });
+    await tool('journal_finish_task', { ...task, summary: 'Reviewed workouts ' + index + '.' });
+  }
 
-  const getFood = await page.request.get('/api/nutrition?day=' + day);
-  const food = (await getFood.json()).find((entry) => entry.name === foodName);
-  assert.ok(food);
+  await page.goto('/?day=' + day);
+  const nutrition = page.getByRole('region', { name: 'Daily nutrition' });
+  const workouts = page.getByRole('region', { name: 'Workouts' });
+  const journal = page.getByRole('region', { name: 'Agent journal' });
+  await nutrition.getByText('350', { exact: true }).waitFor();
+  await workouts.getByText('Planned', { exact: true }).waitFor();
+  await workouts.getByText('18:30 · 45 min', { exact: true }).waitFor();
+  await workouts.getByText('Thu, Dec 10 · 17:00 · 35 min', { exact: true }).waitFor();
+  await journal.getByText('Page 1', { exact: true }).waitFor();
+  assert.equal(await journal.getByRole('listitem').count(), 8);
+  const firstPage = await journal.getByRole('listitem').allTextContents();
+  await journal.getByRole('button', { name: 'Next' }).click();
+  await journal.getByText('Page 2', { exact: true }).waitFor();
+  const secondPage = await journal.getByRole('listitem').allTextContents();
+  assert.equal(secondPage.length, 1);
+  assert.equal(firstPage.filter((text) => text.includes('Logged oatmeal for breakfast.')).length +
+    secondPage.filter((text) => text.includes('Logged oatmeal for breakfast.')).length, 1);
+  await journal.getByRole('button', { name: 'Previous' }).click();
+  await journal.getByText('Page 1', { exact: true }).waitFor();
+  assert.equal(await page.locator('main form, main input, main select, main textarea').count(), 0);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  assert.deepEqual(errors, []);
+});
+
+test('browser plans a workout next week and records a partial result with separate sets', { timeout: 60000 }, async (t) => {
+  const { origin, ...contextOptions } = await startTestSite(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: origin, ...contextOptions });
+  const page = await context.newPage();
+  page.setDefaultTimeout(7500);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const tag = crypto.randomUUID().slice(0, 7);
+  const press = 'Leg press ' + tag;
+  const pull = 'Pull-up ' + tag;
+  const headers = { 'X-Forma-Request': '1' };
+  const day = '2099-12-09';
+  const path = '/api/workouts/' + day;
+  const ids = [];
+  const previous = await page.request.get(path);
+  assert.deepEqual(await previous.json(), { day, plan: null, result: null });
+
   try {
-    await page.reload();
-    await page.getByText(foodName, { exact: true }).waitFor();
-
-    await nameInput.fill(workoutName);
-    await durationInput.fill('20');
-    const [create] = await Promise.all([
-      page.waitForResponse((response) => response.url().endsWith('/api/workouts/batch')
-        && response.request().method() === 'POST'),
-      submit.click(),
+    await page.goto('/workouts?day=2099-12-02');
+    await page.getByRole('navigation', { name: 'Workouts — submenu' }).getByRole('link', { name: 'Exercises' }).click();
+    const exerciseForm = page.getByRole('form', { name: 'Exercise' });
+    await exerciseForm.getByLabel('Exercise name').fill(press);
+    const [created] = await Promise.all([
+      page.waitForResponse((response) => response.url().endsWith('/api/workouts/exercises') && response.request().method() === 'POST'),
+      exerciseForm.getByRole('button', { name: 'Add exercise' }).click(),
     ]);
-    assert.ok(create.ok(), await create.text());
-    await workoutCard.getByText(workoutName, { exact: true }).waitFor();
+    assert.ok(created.ok(), await created.text());
+    ids.push((await created.json()).id);
+    await exerciseForm.getByRole('button', { name: 'Save exercise' }).waitFor();
+    await page.getByRole('button', { name: 'New exercise', exact: true }).click();
+    await exerciseForm.getByLabel('Exercise name').fill(pull);
+    const [addedPull] = await Promise.all([
+      page.waitForResponse((response) => response.url().endsWith('/api/workouts/exercises') && response.request().method() === 'POST'),
+      exerciseForm.getByRole('button', { name: 'Add exercise' }).click(),
+    ]);
+    assert.ok(addedPull.ok(), await addedPull.text());
+    ids.push((await addedPull.json()).id);
 
-    await workoutCard.locator('li').filter({ hasText: workoutName }).getByText('Изменить', { exact: true }).click();
-    await nameInput.fill(updatedName);
-    await submit.click();
-    await workoutCard.getByText(updatedName, { exact: true }).waitFor();
-
-    await workoutCard.locator('li').filter({ hasText: updatedName }).getByText('Удалить', { exact: true }).click();
-    await page.locator('wa-dialog wa-button[variant="danger"]').click();
-    await workoutCard.getByText(updatedName, { exact: true }).waitFor({ state: 'detached' });
+    await page.goto('/workouts?day=2099-12-02');
+    await page.getByRole('button', { name: 'Next week' }).click();
+    assert.equal(new URL(page.url()).searchParams.get('day'), day);
+    await page.getByRole('link', { name: 'Plan workout' }).click();
+    const form = page.getByRole('form', { name: 'Workout' });
+    const set = (index) => form.getByRole('group', { name: 'Set ' + index, exact: true });
+    const pick = async (id) => {
+      await form.getByLabel('Exercise from catalog').selectOption(id);
+      await form.getByRole('button', { name: 'Add exercise' }).click();
+    };
+    await form.getByLabel('Duration, min').fill('45');
+    await form.getByLabel('Start time').fill('18:30');
+    await pick(ids[0]);
+    await set(1).getByLabel('Reps').fill('12');
+    await set(1).getByLabel('Weight, kg').fill('40');
+    await form.getByRole('button', { name: 'Add set' }).click();
+    await set(2).getByLabel('Reps').fill('8');
+    await set(2).getByLabel('Weight, kg').fill('50');
+    await pick(ids[1]);
+    await set(1).getByLabel('Reps').fill('5');
+    await form.getByRole('button', { name: 'Save plan' }).click();
+    const pressRow = page.getByRole('article', { name: press });
+    const pullRow = page.getByRole('article', { name: pull });
+    await pressRow.getByRole('cell', { name: '40', exact: true }).waitFor();
+    assert.equal(await page.getByRole('article').count(), 2);
+    await pressRow.getByRole('button', { name: 'Mark ' + press + ' done' }).click();
+    await pressRow.getByText('Completed', { exact: true }).waitFor();
+    await page.getByText('In progress', { exact: true }).waitFor();
+    await pullRow.getByRole('button', { name: 'Skip ' + pull }).click();
+    await pullRow.getByText('Skipped', { exact: true }).waitFor();
+    await pressRow.getByRole('link', { name: 'Edit actual sets for ' + press }).click();
+    await form.getByLabel('Duration, min').fill('30');
+    await set(2).getByLabel('Reps').fill('6');
+    await set(2).getByLabel('Weight, kg').fill('55');
+    await form.getByRole('button', { name: new RegExp('^' + pull) }).click();
+    await form.getByLabel('Exercise outcome').selectOption('skipped');
+    await form.getByLabel('Exercise notes').fill('Ran out of time');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.setViewportSize({ width: 1100, height: 900 });
+    const list = await form.getByRole('region', { name: 'Exercises' }).boundingBox();
+    const details = await form.locator('.workout-details').boundingBox();
+    assert.ok(list.x + list.width <= details.x);
+    await form.getByRole('button', { name: 'Save result' }).click();
+    const changed = pressRow.locator('tbody tr').nth(1);
+    await changed.getByRole('cell', { name: '55', exact: true }).waitFor();
+    assert.deepEqual(await changed.getByRole('cell').allTextContents(), ['8', '50', '6', '55']);
+    await pullRow.getByText('Ran out of time', { exact: true }).waitFor();
+    const saved = await (await page.request.get(path)).json();
+    assert.equal(saved.result.status, 'partial');
+    assert.equal(saved.result.duration_minutes, 30);
+    assert.deepEqual(saved.result.exercises[0].sets[1], { reps: 6, weight_kg: 55 });
+    assert.deepEqual(saved.result.exercises[1].sets, []);
     assert.deepEqual(errors, []);
   } finally {
-    await page.request.delete('/api/nutrition/' + food.id, { headers: { 'X-Forma-Request': '1' } });
-    const data = await (await page.request.get('/api/workouts?day=' + day)).json();
-    for (const entry of data.filter(({ name }) => name === workoutName || name === updatedName)) {
-      await page.request.delete('/api/workouts/' + entry.id, { headers: { 'X-Forma-Request': '1' } });
+    await page.request.delete(path, { headers });
+    for (const id of ids) await page.request.delete('/api/workouts/exercises/' + id, { headers });
+  }
+});
+
+test('nutrition UI builds a recipe and logs manual, product and recipe portions', { timeout: 60000 }, async (t) => {
+  const { origin, ...contextOptions } = await startTestSite(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: origin, ...contextOptions });
+  const page = await context.newPage();
+  page.setDefaultTimeout(7500);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const tag = crypto.randomUUID().slice(0, 7);
+  const productName = 'Milk ' + tag;
+  const recipeName = 'Dessert ' + tag;
+  const manualName = 'Manual portion ' + tag;
+  const headers = { 'X-Forma-Request': '1' };
+  let mealDay;
+  let productId;
+  let recipeId;
+  let originalGoals;
+
+  const fillMacros = async (container, values) => {
+    for (const [label, value] of Object.entries(values)) {
+      await container.getByLabel(label, { exact: true }).fill(String(value));
+    }
+  };
+
+  try {
+    await page.goto('/nutrition?day=2026-12-09');
+    const primary = page.getByRole('navigation', { name: 'Main menu' });
+    assert.deepEqual(await primary.getByRole('link').allTextContents(), ['Overview', 'Nutrition', 'Workouts', 'Jobs']);
+    const submenu = page.getByRole('navigation', { name: 'Nutrition — submenu' });
+    assert.deepEqual(await submenu.getByRole('link').allTextContents(), ['Products', 'Recipes', 'Settings']);
+    const calendar = page.getByRole('region', { name: 'Nutrition calendar' });
+    const calendarDays = calendar.locator('.calendar-day');
+    await calendarDays.last().waitFor();
+    assert.deepEqual(await calendarDays.locator('strong').allTextContents(), ['7', '8', '9', '10', '11', '12', '13']);
+    await calendar.getByRole('button', { name: 'Previous week' }).click();
+    assert.equal(await calendarDays.first().locator('strong').textContent(), '30');
+    await calendar.getByRole('button', { name: 'Next week' }).click();
+    assert.equal(await calendar.locator('[aria-current=date] strong').textContent(), '9');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+
+    await submenu.getByRole('link', { name: 'Products' }).click();
+    const product = page.getByRole('form', { name: 'Product' });
+    await product.getByLabel('Product name').fill(productName);
+    await product.getByLabel('Unit name').fill('cup');
+    await product.getByLabel('Grams per unit').fill('50');
+    await fillMacros(product, { 'Calories, kcal': 46, 'Protein, g': 3.5, 'Fat, g': 1.5, 'Carbs, g': 4.7 });
+    await product.getByLabel('Nutrition source').fill('Test label');
+    await product.getByLabel('Nutrition verified').check();
+    await product.getByRole('button', { name: 'Add product' }).click();
+    await page.locator('li').getByText(productName, { exact: true }).waitFor();
+    productId = (await (await page.request.get('/api/nutrition/products')).json()).find(({ name }) => name === productName).id;
+    await page.getByRole('button', { name: new RegExp('^' + productName) }).click();
+    assert.equal(await page.locator('.row-select[aria-pressed=true] strong').textContent(), productName);
+    await page.getByRole('button', { name: 'New product' }).click();
+    assert.equal(await product.getByLabel('Product name').inputValue(), '');
+
+    await submenu.getByRole('link', { name: 'Recipes' }).click();
+    const recipe = page.getByRole('form', { name: 'Recipe' });
+    await recipe.getByLabel('Recipe name').fill(recipeName);
+    await recipe.getByLabel('Cooked yield, g').fill('200');
+    await recipe.getByLabel('Unit name').fill('serving');
+    await recipe.getByLabel('Units in the full recipe').fill('2');
+    await recipe.getByLabel('Instructions').fill('Mix and chill.');
+    await recipe.getByRole('button', { name: 'Edit ingredients' }).click();
+    const ingredients = page.getByRole('region', { name: 'Edit recipe ingredients' });
+    const ingredient = ingredients.getByRole('form', { name: 'Ingredient' });
+    await ingredient.getByLabel('Search products').fill(productName);
+    await ingredient.getByRole('button', { name: productName, exact: true }).click();
+    await ingredient.getByLabel('Measure in').selectOption('units');
+    await ingredient.getByLabel('Ingredient quantity').fill('2');
+    await ingredient.getByRole('button', { name: 'Save ingredient' }).click();
+    await ingredients.getByRole('button', { name: 'Add ingredient', exact: true }).click();
+    await ingredient.getByLabel('Ingredient source').selectOption('manual');
+    await ingredient.getByLabel('Ingredient name').fill('Applesauce');
+    await ingredient.getByLabel('Ingredient weight, g').fill('100');
+    await fillMacros(ingredient, { 'Calories, kcal': 50, 'Protein, g': 0, 'Fat, g': 0, 'Carbs, g': 12.5 });
+    await ingredient.getByRole('button', { name: 'Save ingredient' }).click();
+    await ingredients.getByRole('button', { name: /^Applesauce/ }).click();
+    assert.equal(await ingredient.getByLabel('Ingredient weight, g').inputValue(), '100');
+    const backToRecipe = ingredients.getByRole('button', { name: 'Back to recipe' });
+  assert.match(await backToRecipe.getAttribute('class'), /\bback-control\b/);
+  await backToRecipe.click();
+    await recipe.getByText('Applesauce', { exact: true }).waitFor();
+    assert.equal(await recipe.getByLabel('Recipe name').inputValue(), recipeName);
+    const [createRecipe] = await Promise.all([
+      page.waitForResponse((response) => response.url().endsWith('/api/nutrition/recipes')
+        && response.request().method() === 'POST'),
+      recipe.getByRole('button', { name: 'Add recipe' }).click(),
+    ]);
+    assert.ok(createRecipe.ok(), await createRecipe.text());
+    await page.getByText(recipeName, { exact: true }).waitFor();
+    const saved = (await (await page.request.get('/api/nutrition/recipes')).json()).find(({ name }) => name === recipeName);
+    recipeId = saved.id;
+    assert.equal(saved.instructions, 'Mix and chill.');
+    assert.equal(saved.ingredients[0].product_id, productId);
+    assert.equal(saved.ingredients[0].grams, 100);
+    assert.equal(saved.ingredients[0].units, 2);
+    assert.deepEqual(saved.unit, { label: 'serving', grams: 100 });
+    assert.equal(saved.nutrition.calories, 96);
+    await page.getByRole('button', { name: new RegExp('^' + recipeName) }).click();
+    assert.equal(await recipe.getByLabel('Instructions').inputValue(), 'Mix and chill.');
+    await recipe.getByLabel('Instructions').fill('Mix and refrigerate.');
+    const [updated] = await Promise.all([
+      page.waitForResponse((response) => response.url().endsWith('/api/nutrition/recipes/' + recipeId)
+        && response.request().method() === 'PUT'),
+      recipe.getByRole('button', { name: 'Save recipe' }).click(),
+    ]);
+    assert.ok(updated.ok(), await updated.text());
+    assert.equal((await updated.json()).instructions, 'Mix and refrigerate.');
+
+    await page.goto('/nutrition?day=2026-12-09');
+    await page.getByRole('link', { name: 'Edit' }).click();
+    mealDay = new URL(page.url()).searchParams.get('day');
+    assert.equal(mealDay, '2026-12-09');
+    const card = page.locator('.entry-card');
+    const form = card.locator('form');
+    await form.getByLabel('Meal or product name').fill(manualName);
+    await form.getByLabel('Portion weight, g').fill('120');
+    await fillMacros(form, { 'Calories, kcal': 100, 'Protein, g': 5, 'Fat, g': 2, 'Carbs, g': 15 });
+    await form.getByRole('button', { name: 'Add food' }).click();
+    await card.getByText(manualName, { exact: true }).waitFor();
+
+    for (const [type, id, label] of [['product', productId, productName], ['recipe', recipeId, recipeName]]) {
+      await form.locator('select[name=source]').selectOption(type);
+      await form.locator('select[name=catalog_id]').selectOption(id);
+      await form.getByLabel('Measure in').selectOption('units');
+      await form.getByLabel('Portion quantity').fill(type === 'product' ? '2' : '1');
+      await form.getByRole('button', { name: 'Add food' }).click();
+      await card.locator('li').getByText(label, { exact: true }).waitFor();
+    }
+
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.setViewportSize({ width: 1100, height: 900 });
+    const list = await card.locator('.editor-list').boundingBox();
+    const fields = await form.boundingBox();
+    assert.ok(list.x + list.width <= fields.x && list.y === fields.y);
+    await card.getByRole('button', { name: new RegExp('^' + manualName) }).click();
+    assert.equal(await card.locator('.row-select[aria-pressed=true] strong').textContent(), manualName);
+    assert.equal(await form.getByLabel('Portion weight, g').inputValue(), '120');
+    await card.getByRole('button', { name: 'Add entry' }).click();
+    assert.equal(await form.getByLabel('Portion weight, g').inputValue(), '');
+    await page.getByRole('link', { name: 'Back to diary' }).click();
+    assert.equal(new URL(page.url()).searchParams.get('day'), mealDay);
+    await page.locator('.meal-list').getByText(manualName, { exact: true }).waitFor();
+    const calorieBar = page.locator('.daily-bar[data-nutrient=calories]');
+    const calories = parseFloat((await calorieBar.locator('.daily-actual').textContent()).replaceAll(',', ''));
+    assert.ok(calories >= 194);
+    assert.equal(await page.locator('.daily-bar').count(), 4);
+    originalGoals = await (await page.request.get('/api/nutrition/goals')).json();
+    await submenu.getByRole('link', { name: 'Settings' }).click();
+    const goals = page.getByRole('region', { name: 'Nutrition goals' });
+    await goals.getByLabel('Calories, kcal').fill(String(calories + 100));
+    await goals.getByRole('button', { name: 'Save goals' }).click();
+    await goals.getByText('Goals saved.', { exact: true }).waitFor();
+    await page.goto('/nutrition?day=' + mealDay);
+    await calorieBar.getByText('−100 kcal below', { exact: true }).waitFor();
+    await calorieBar.locator('.daily-marker').waitFor();
+    await page.reload();
+    await calorieBar.getByText('−100 kcal below', { exact: true }).waitFor();
+    const lowerGoal = await page.request.patch('/api/nutrition/goals', { headers, data: { calories: calories - 100 } });
+    assert.ok(lowerGoal.ok(), await lowerGoal.text());
+    await page.reload();
+    await calorieBar.getByText('+100 kcal over', { exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    if (originalGoals) {
+      await page.request.patch('/api/nutrition/goals', { headers, data: { calories: originalGoals.calories ?? null } });
+    }
+    if (mealDay) {
+      const response = await page.request.get('/api/nutrition?day=' + mealDay);
+      if (response.ok()) {
+        for (const { id, name } of await response.json()) {
+          if ([productName, recipeName, manualName].includes(name)) await page.request.delete('/api/nutrition/' + id, { headers });
+        }
+      }
+    }
+    if (recipeId) await page.request.delete('/api/nutrition/recipes/' + recipeId, { headers });
+    if (productId) await page.request.delete('/api/nutrition/products/' + productId, { headers });
+  }
+});
+
+test('jobs UI edits a profile and reviews vacancies on a narrow screen', { timeout: 60000 }, async (t) => {
+  const { origin, ...contextOptions } = await startTestSite(t, { localOnly: true });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: origin, ...contextOptions });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.setDefaultTimeout(7500);
+  await page.goto('/jobs');
+  await page.getByRole('link', { name: 'Search profiles' }).click();
+  await page.getByLabel('Profile name').fill('IT');
+  await page.getByLabel('Roles to look for').fill('Desktop support');
+  await page.getByLabel('CV text for the agent').fill('IT support experience');
+  await page.getByLabel('CV attachment').setInputFiles({
+    name: 'cv.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7\nSynthetic CV'),
+  });
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await page.getByText('Profile saved.').waitFor();
+  await page.getByRole('link', { name: 'Download current CV' }).waitFor();
+  await page.reload();
+  const profileRow = page.getByRole('button', { name: 'IT', exact: true });
+  await profileRow.click();
+  assert.equal(await profileRow.getAttribute('class'), 'row-select');
+  await page.getByRole('link', { name: 'Download current CV' }).waitFor();
+  assert.equal(await page.getByLabel('CV text for the agent').inputValue(), 'IT support experience');
+  const [{ id }] = await (await page.request.get('/api/jobs/profiles')).json();
+  const entry = {
+    profile_id: id, title: 'Support technician', employer: 'Test AB', location: 'Stockholm',
+    source_url: 'https://example.test/support', platsbanken_url: 'https://arbetsformedlingen.se/platsbanken/annonser/42',
+    notes: 'Help desk experience required', posted_on: '2026-12-01',
+  };
+  const added = await page.request.post('/api/jobs/vacancies', {
+    headers: { 'X-Forma-Request': '1' },
+    data: { entries: [entry, { ...entry, title: 'Desktop technician', source_url: 'https://example.test/desktop', platsbanken_url: null }] },
+  });
+  assert.ok(added.ok(), await added.text());
+
+  await page.getByRole('link', { name: 'Vacancies', exact: true }).click();
+  await page.getByLabel('Sort by').selectOption('title');
+  await page.waitForFunction(() => document.querySelector('.job-table tbody tr')?.textContent.includes('Desktop technician'));
+  const vacancyLink = page.getByRole('link', { name: entry.title });
+  await vacancyLink.hover();
+  assert.equal(await vacancyLink.evaluate((link) => getComputedStyle(link).backgroundColor), 'rgba(0, 0, 0, 0)');
+  await page.keyboard.press('Tab');
+  await vacancyLink.focus();
+  assert.ok(await vacancyLink.evaluate((link) => link.matches(':focus-visible') && getComputedStyle(link).textDecorationLine === 'underline'));
+  await page.keyboard.press('Enter');
+  await page.waitForURL(/\/jobs\/vacancy\?/);
+  const title = page.getByRole('heading', { name: entry.title, level: 1 });
+  await title.waitFor();
+  await page.getByText(entry.notes).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Open in Platsbanken' }).getAttribute('href'), entry.platsbanken_url);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await page.reload();
+  await title.waitFor();
+  const back = page.getByRole('link', { name: 'Back to vacancies' });
+  assert.match(await back.getAttribute('class'), /\bback-control\b/);
+  await back.click();
+  await page.waitForURL(/\/jobs\?sort=title$/);
+  assert.equal(await page.getByLabel('Sort by').inputValue(), 'title');
+  const status = page.getByLabel('Status for ' + entry.title);
+  await status.selectOption('applied');
+  await page.getByText('Vacancy status updated.').waitFor();
+  await page.reload();
+  await status.waitFor();
+  assert.equal(await status.inputValue(), 'applied');
+  await page.getByLabel('Status', { exact: true }).selectOption('applied');
+  await page.getByRole('link', { name: 'Desktop technician' }).waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove vacancy', exact: true }).click();
+  await page.getByText('No vacancies match these filters.').waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  assert.deepEqual(errors, []);
+});
+
+test('mobile pages reserve their layout before data arrives and expose installation assets', { timeout: 60000 }, async (t) => {
+  const { origin, ...contextOptions } = await startTestSite(t, { localOnly: true });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, baseURL: origin, ...contextOptions,
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(7500);
+
+  const manifestResponse = await page.request.get('/manifest.webmanifest');
+  assert.match(manifestResponse.headers()['content-type'], /^application\/manifest\+json/);
+  const manifest = await manifestResponse.json();
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.start_url, '/');
+  for (const { src, sizes } of [...manifest.icons, { src: '/icons/stride-180.png', sizes: '180x180' }]) {
+    const icon = await page.request.get(src);
+    const png = await icon.body();
+    assert.equal(icon.headers()['content-type'], 'image/png');
+    assert.equal(png.toString('ascii', 1, 4), 'PNG');
+    assert.equal(png.readUInt32BE(16) + 'x' + png.readUInt32BE(20), sizes);
+  }
+
+  const day = '2026-12-06';
+  const headers = { 'X-Forma-Request': '1' };
+  const goals = await page.request.patch('/api/nutrition/goals', {
+    headers, data: { calories: 2200, protein_g: 130, fat_g: 70, carbs_g: 240 },
+  });
+  assert.ok(goals.ok(), await goals.text());
+
+  async function checkLayout(path, watch, slot, complete) {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const pauseApi = async (route) => {
+      if (route.request().method() === 'GET') await gate;
+      await route.continue();
+    };
+    await page.route('**/api/**', pauseApi);
+    try {
+      await page.goto(path, { waitUntil: 'domcontentloaded' });
+      await page.evaluate(() => document.fonts.ready);
+      await page.locator(slot + '[data-loading=true]').first().waitFor();
+      const tracked = page.locator(watch);
+      const before = await tracked.boundingBox();
+      assert.ok(before, 'Content below the loading panel should already be visible.');
+      release();
+      await complete().waitFor();
+      await page.locator(slot + ':not([data-loading=true])').first().waitFor();
+      const after = await tracked.boundingBox();
+      assert.ok(after && Math.abs(before.y - after.y) <= 1, path + ' shifted from ' + before.y + ' to ' + after?.y);
+    } finally {
+      release();
+      await page.unroute('**/api/**', pauseApi);
     }
   }
+
+  await checkLayout('/?day=' + day, '.overview-journal h2', '.overview-card-slot', () => page.getByText('No meals logged'));
+  const emptyJournal = page.getByText('No agent activity yet.');
+  await emptyJournal.waitFor();
+  assert.ok(await emptyJournal.evaluate((message) => {
+    const panel = message.closest('section');
+    const bottomGap = panel.getBoundingClientRect().bottom - message.getBoundingClientRect().bottom;
+    return bottomGap <= parseFloat(getComputedStyle(panel).paddingBottom) + 1;
+  }), 'The empty journal should release its loading space.');
+  assert.equal(await page.locator('link[rel=manifest]').getAttribute('href'), '/manifest.webmanifest');
+  assert.equal(await page.locator('link[rel=apple-touch-icon]').getAttribute('href'), '/icons/stride-180.png');
+  await checkLayout('/nutrition?day=' + day, '.diary-list .button', '.nutrition-chart-slot', () => page.getByText('No entries yet.'));
 });

@@ -1,0 +1,12 @@
+<div class="workout-add">
+  <label>Exercise from catalog
+    <select x-model="choice" :disabled="busy || !available.length">
+      <option value="">Select an exercise</option>
+      <template x-for="exercise in available" :key="exercise.id">
+        <option :value="exercise.id" x-text="exercise.name"></option>
+      </template>
+    </select>
+  </label>
+  <button class="button" type="button" :disabled="cannotAdd" @click="addExercise">Add exercise</button>
+</div>
+<p x-show="!catalog.length"><a href="/workouts/exercises">Add an exercise to the catalog</a></p>

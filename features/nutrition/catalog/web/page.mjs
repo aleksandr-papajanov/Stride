@@ -1,0 +1,69 @@
+import { readFile } from 'node:fs/promises';
+import { renderTemplate } from '../../../../platform/web/assets.mjs';
+import { renderBackControl } from '../../../../platform/web/components/back-control.mjs';
+import { renderEditorList, renderEditorRows } from '../../../../platform/web/components/editor-list.mjs';
+import { gramsLimit, per100Limits } from '../../contract.mjs';
+import { unitLabelLimit } from '../../units.mjs';
+import { catalogNameLimit, productReferenceLimit, recipeInstructionsLimit } from '../contract.mjs';
+
+function catalogPage({ catalog, title, formFile, listTitle, addLabel, newItem, draft, editItem, rowDetails, deleteItem }) {
+  return {
+    path: '/nutrition/' + catalog,
+    section: '/nutrition',
+    inSubmenu: true,
+    title,
+    async renderPage() {
+      const read = (file) => readFile(new URL(file, import.meta.url), 'utf8');
+      const [page, form] = await Promise.all([read('catalog.html'), read(formFile)]);
+      const limits = {
+        gramsLimit, catalogNameLimit, productReferenceLimit, recipeInstructionsLimit, unitLabelLimit,
+        caloriesPer100Limit: per100Limits.calories,
+        macrosPer100Limit: per100Limits.macros,
+      };
+      return renderTemplate(page, {
+        catalog, title,
+        catalogList: renderEditorList({
+          id: 'catalog-list-title', title: listTitle, loading: '!loaded && !showRetry',
+          create: { label: addLabel, action: newItem, disabled: 'controlsDisabled' },
+          empty: { show: 'loaded && !' + catalog + '.length', text: 'The list is empty.' },
+          rows: {
+            each: 'row in ' + catalog, key: 'row.id', selected: draft + '.id === row.id', disabled: 'busy',
+            select: editItem + '(row)', label: 'row.name', details: rowDetails,
+            remove: { label: 'deleteLabel(row)', action: deleteItem + '(row)' },
+          },
+        }),
+        form: renderTemplate(form, limits),
+        ingredientEditor: catalog === 'recipes' ? renderTemplate(await read('ingredient-editor.html'), {
+          ...limits,
+          backControl: renderBackControl('Back to recipe', { action: 'closeIngredients' }),
+          ingredientList: renderEditorList({
+            id: 'ingredient-list-title', title: 'Ingredients',
+            create: { label: 'Add ingredient', action: 'newIngredient', disabled: 'ingredientLimitReached' },
+            empty: { show: '!recipe.ingredients.length', text: 'No ingredients yet.' },
+            rows: {
+              each: 'item in recipe.ingredients', key: 'item.key', selected: 'selectedIngredient === item.key',
+              select: 'editIngredient(item)', label: 'ingredientName(item)', details: 'ingredientWeight(item)',
+              remove: { label: 'ingredientDeleteLabel(item)', action: 'removeIngredient(item.key)' },
+            },
+          }),
+          productPicker: renderEditorRows({
+            each: 'product in matchingProducts', key: 'product.id', selected: 'ingredientDraft.product_id === product.id',
+            select: 'chooseProduct(product)', label: 'product.name', className: 'product-picker',
+          }),
+        }) : '',
+      });
+    },
+  };
+}
+
+export const productsPage = catalogPage({
+  catalog: 'products', title: 'Products', listTitle: 'Product list',
+  draft: 'product', addLabel: 'New product', newItem: 'newProduct', editItem: 'editProduct', deleteItem: 'deleteProduct',
+  formFile: 'product-form.html', rowDetails: 'productLabel(row)',
+});
+
+export const recipesPage = catalogPage({
+  catalog: 'recipes', title: 'Recipes', listTitle: 'Recipe list',
+  draft: 'recipe', addLabel: 'New recipe', newItem: 'newRecipe', editItem: 'editRecipe', deleteItem: 'deleteRecipe',
+  formFile: 'recipe-form.html', rowDetails: 'recipeLabel(row)',
+});

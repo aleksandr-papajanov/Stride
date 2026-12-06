@@ -1,0 +1,51 @@
+<main class="nutrition-page" x-data="dateView" data-api="{{api}}" data-week-kind="{{kind}}">
+  <h1>Nutrition</h1>
+  {{calendar}}
+  <div class="load-feedback">
+    <p class="page-status" role="status" x-text="message"></p>
+    <button class="text-button" type="button" x-cloak x-show="showRetry" @click="load">Retry</button>
+  </div>
+  <div x-data="nutritionDiary" class="diary-content">
+    <section class="chart-panel" aria-labelledby="daily-nutrition-title">
+      <h2 id="daily-nutrition-title">Daily nutrition</h2>
+      <div class="load-slot load-slot-stable nutrition-chart-slot" data-loading="true" :data-loading="!chartReady && !showRetry" :aria-busy="!chartReady && !showRetry">
+        <dl class="daily-bars" x-cloak x-show="chartReady">
+          <template x-for="bar in dailyBars" :key="bar.key">
+            <div class="daily-bar" :data-nutrient="bar.key">
+              <dt x-text="bar.label"></dt>
+              <dd>
+                <div class="daily-track" aria-hidden="true">
+                  <span class="daily-fill" :style="bar.fill"></span>
+                  <span class="daily-excess" :style="bar.excess"></span>
+                  <span class="daily-marker" x-show="bar.goal" :style="bar.marker"></span>
+                </div>
+                <strong class="daily-actual" x-text="bar.actualLabel"></strong>
+                <small x-text="bar.goalLabel"></small>
+                <small class="daily-delta" :class="{ 'is-over': bar.over }" x-show="bar.status" x-text="bar.status"></small>
+              </dd>
+            </div>
+          </template>
+        </dl>
+      </div>
+    </section>
+
+    <section class="diary-list" aria-labelledby="diary-heading">
+      <div class="editor-list-heading nutrition-entry-heading">
+        <h2 id="diary-heading" x-text="entriesHeading">Entries</h2>
+        <a class="button button-primary" href="/nutrition/edit" :href="dayHref('/nutrition/edit')">Edit</a>
+      </div>
+      <div class="load-slot nutrition-entry-slot" data-loading="true" :data-loading="!loaded && !showRetry" :aria-busy="busy">
+        <p x-cloak x-show="loaded && !dailyEntries.length">No entries yet.</p>
+        <ul class="meal-list" x-cloak x-show="loaded">
+          <template x-for="entry in dailyEntries" :key="entry.id">
+            <li>
+              <div class="entry-name"><strong x-text="entry.name"></strong><small x-text="mealWeight(entry)"></small></div>
+              <span class="meal-energy" x-text="mealEnergy(entry)"></span>
+            </li>
+          </template>
+        </ul>
+      </div>
+    </section>
+    <p role="status" x-cloak x-show="goalStatus" x-text="goalStatus"></p>
+  </div>
+</main>

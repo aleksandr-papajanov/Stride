@@ -1,0 +1,28 @@
+<main x-data="jobProfiles">
+  <h1>Search profiles</h1>
+  <div class="load-feedback"><p class="page-status" role="alert" x-text="error"></p></div>
+  <div class="split-editor">
+    {{profileList}}
+    <form class="editor-form form-controls" @submit.prevent="save">
+      <h2 x-text="editorTitle">New profile</h2>
+      <label>Profile name <input x-model="draft.name" required maxlength="{{name}}" placeholder="IT, elderly care, delivery"></label>
+      <label>Roles to look for <textarea x-model="draft.description" rows="3" required maxlength="{{description}}"></textarea></label>
+      <label>Locations and commute <input x-model="draft.locations" maxlength="{{locations}}"></label>
+      <label>Instructions for the agent
+        <textarea x-model="draft.instructions" rows="4" maxlength="{{instructions}}" placeholder="Required and preferred conditions, languages, working hours, sources and exclusions"></textarea>
+      </label>
+      <label>CV text for the agent <textarea x-model="draft.cv_text" rows="6" maxlength="{{cv_text}}"></textarea></label>
+      <label>CV attachment (PDF, up to 1 MiB) <input x-ref="pdf" type="file" accept=".pdf,application/pdf" :disabled="busy"></label>
+      <div class="form-actions" x-cloak x-show="hasAttachment">
+        <a class="button" :href="pdfLink">Download current CV</a>
+        <button type="button" class="text-button" @click="removePdf" :disabled="busy">Remove attachment</button>
+      </div>
+      <p x-cloak x-show="removeAttachment">The attachment will be removed when you save.</p>
+      <label class="inline-check"><input type="checkbox" x-model="draft.active"> Include in job searches</label>
+      <div class="form-actions">
+        <button class="button button-primary" type="submit" :disabled="busy">Save profile</button>
+        <span role="status" x-text="message"></span>
+      </div>
+    </form>
+  </div>
+</main>

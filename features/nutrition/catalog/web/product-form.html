@@ -1,0 +1,22 @@
+<form class="editor-form" aria-label="Product" @submit.prevent="saveProduct">
+  <h2 x-text="productHeading"></h2>
+  <label>Product name<input x-ref="productName" x-model="product.name" maxlength="{{catalogNameLimit}}" required :disabled="controlsDisabled"></label>
+  <fieldset class="nutrient-grid">
+    <legend>Optional unit</legend>
+    <label>Unit name<input x-model="product.unit.label" maxlength="{{unitLabelLimit}}" placeholder="e.g. piece" :disabled="controlsDisabled"></label>
+    <label>Grams per unit<input type="number" min="0.01" max="{{gramsLimit}}" step="0.01" x-model="product.unit.grams" :disabled="controlsDisabled"></label>
+  </fieldset>
+  <fieldset class="nutrient-grid">
+    <legend>Nutrition per 100 g</legend>
+    <label>Calories, kcal<input type="number" step="0.01" min="0" max="{{caloriesPer100Limit}}" x-model="product.per100.calories" required :disabled="controlsDisabled"></label>
+    <label>Protein, g<input type="number" step="0.01" min="0" max="{{macrosPer100Limit}}" x-model="product.per100.protein_g" required :disabled="controlsDisabled"></label>
+    <label>Fat, g<input type="number" step="0.01" min="0" max="{{macrosPer100Limit}}" x-model="product.per100.fat_g" required :disabled="controlsDisabled"></label>
+    <label>Carbs, g<input type="number" step="0.01" min="0" max="{{macrosPer100Limit}}" x-model="product.per100.carbs_g" required :disabled="controlsDisabled"></label>
+  </fieldset>
+  <label>Nutrition source<input x-model="product.reference" maxlength="{{productReferenceLimit}}" placeholder="For example, a label or link" :disabled="controlsDisabled"></label>
+  <label class="inline-check"><input type="checkbox" x-model="product.verified" :disabled="controlsDisabled"> Nutrition verified</label>
+  <div class="form-actions">
+    <button class="button button-primary" type="submit" :disabled="controlsDisabled" x-text="productSubmit">Add product</button>
+    <button class="text-button" type="button" x-cloak x-show="product.id" :disabled="busy" @click="resetProduct">Cancel</button>
+  </div>
+</form>

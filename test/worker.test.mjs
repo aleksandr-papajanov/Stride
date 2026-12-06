@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import worker from '../dist/server/index.js';
-import { applySqliteMigration, migrations } from './migrations.mjs';
+import { createDbContext } from '../app/db-context.mjs';
+import { nutritionApi } from '../features/nutrition/api.mjs';
+import { workoutsApi } from '../features/workouts/api.mjs';
+import { createApi } from '../platform/api.mjs';
+import { migrations } from '../scripts/migrations.mjs';
 
 const day = '2026-12-05';
-const food = { kind: 'food', name: 'Овсянка', amount: 350 };
-const workout = { kind: 'workout', name: 'Ходьба', amount: 20 };
+const food = { kind: 'food', name: 'Oatmeal', grams: 250, nutrition: { calories: 350, protein_g: 10, fat_g: 8, carbs_g: 56 } };
 
-function openWorker(t, seed = () => {}) {
+function openWorker(t, fetchWorker = worker.fetch) {
   const sqlite = new DatabaseSync(':memory:');
   t.after(() => sqlite.close());
-  for (const migration of migrations.slice(0, -1)) applySqliteMigration(sqlite, migration);
-  seed(sqlite);
-  applySqliteMigration(sqlite, migrations.at(-1));
+  for (const { sql } of migrations) sqlite.exec(sql);
   const DB = {
     prepare(sql) {
       return {
@@ -23,6 +23,11 @@ function openWorker(t, seed = () => {}) {
           return {
             first: () => statement.get(...values),
             all: () => ({ results: statement.all(...values) }),
+            raw: () => {
+              const rows = sqlite.prepare(sql);
+              rows.setReturnArrays(true);
+              return rows.all(...values);
+            },
             run: () => statement.run(...values),
           };
         },
@@ -46,7 +51,7 @@ function openWorker(t, seed = () => {}) {
     if (owner) headers['oai-authenticated-user-id'] = owner;
     if (mutation) headers['X-Forma-Request'] = '1';
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    return worker.fetch(new Request('https://stride.test' + path, {
+    return fetchWorker(new Request('https://stride.test' + path, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body),
     }), { DB });
   }
@@ -54,11 +59,23 @@ function openWorker(t, seed = () => {}) {
     const response = await fetch(path, options);
     return { status: response.status, data: await response.json() };
   }
-  async function rpc(method, params, owner) {
+  async function rawRpc(method, params, owner) {
     const { data } = await api('/mcp', { method: 'POST', owner, body: { jsonrpc: '2.0', id: 1, method, params } });
     return data.result;
   }
-  return { api, fetch, rpc, sqlite };
+
+  const taskByOwner = new Map();
+  async function rpc(method, params, owner) {
+    if (method !== 'tools/call') return rawRpc(method, params, owner);
+    if (!taskByOwner.has(owner)) {
+      taskByOwner.set(owner, rawRpc(method, toolArgs('journal_start_task', { title: 'Run integration test' }), owner));
+    }
+    const task = await taskByOwner.get(owner);
+    if (task.isError) return task;
+    const { task_id } = JSON.parse(task.content[0].text);
+    return rawRpc(method, toolArgs(params.name, { ...params.arguments, task_id }), owner);
+  }
+  return { api, fetch, rpc, rawRpc, sqlite };
 }
 
 function batch(entries, batchId = crypto.randomUUID(), date = day) {
@@ -71,72 +88,149 @@ function toolArgs(name, args) {
 
 const add = (body) => ({ method: 'POST', body });
 
+test('MCP requires an owner-scoped journal task and keeps one report for its calls', async (t) => {
+  const app = openWorker(t);
+  const path = '/api/overview/journal';
+  const call = (name, args, owner) => app.rawRpc('tools/call', toolArgs(name, args), owner);
+  const success = async (name, args) => {
+    const result = await call(name, args);
+    assert.equal(result.isError, false, result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  };
+  const { tools } = await app.rawRpc('tools/list');
+  assert.ok(tools.find(({ name }) => name === 'nutrition_add_meals').inputSchema.required.includes('task_id'));
+  const discover = await app.rawRpc('server/discover');
+  assert.match(discover.instructions, /journal_finish_task/);
+  const input = batch([food]);
+  assert.equal((await call('nutrition_add_meals', input)).isError, true);
+  assert.deepEqual((await app.api('/api/nutrition?day=' + day)).data, []);
+  const { task_id } = await success('journal_start_task', { title: 'Log breakfast' });
+  assert.deepEqual((await app.api(path)).data.entries, []);
+  assert.equal((await call('nutrition_add_meals', { ...input, task_id }, 'other')).isError, true);
+  await success('nutrition_list_products', { task_id });
+  const saved = await success('nutrition_add_meals', { ...input, task_id });
+  assert.equal(saved.added, 1);
+  const pending = (await app.api(path)).data.entries;
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].finished_at, null);
+  assert.equal(pending[0].title, 'Log breakfast');
+  const summary = 'Logged oatmeal for breakfast after checking the product catalog.';
+  await success('journal_finish_task', { task_id, summary });
+  await success('journal_finish_task', { task_id, summary });
+  assert.equal((await call('nutrition_list_meals', { day, task_id })).isError, true);
+  const entries = (await app.api(path)).data.entries;
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].summary, summary);
+  assert.ok(entries[0].finished_at);
+  assert.deepEqual((await app.api(path, { owner: 'other' })).data.entries, []);
+  assert.equal((await app.api(path, { owner: null })).status, 401);
+  assert.equal((await app.api(path, { method: 'POST' })).status, 405);
+});
+
+test('MCP catalog units convert to grams and saved portions keep their original conversion', async (t) => {
+  const app = openWorker(t);
+  const tool = async (name, args) => {
+    const result = await app.rpc('tools/call', toolArgs(name, args));
+    assert.equal(result.isError, false, result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  };
+  const product = {
+    name: 'Egg', unit: { label: 'piece', grams: 55 },
+    per100: { calories: 140, protein_g: 13, fat_g: 10, carbs_g: 1 },
+  };
+  const egg = await tool('nutrition_add_product', product);
+  const recipe = await tool('nutrition_add_recipe', {
+    name: 'Omelet', yield_grams: 100, yield_units: 3, unit_label: 'serving',
+    ingredients: [{ product_id: egg.id, units: 2 }],
+  });
+  assert.equal(recipe.ingredients[0].grams, 110);
+  const command = batch([
+    { source: { type: 'product', id: egg.id }, units: 2 },
+    { source: { type: 'recipe', id: recipe.id }, units: 3 },
+  ]);
+  assert.equal((await tool('nutrition_add_meals', command)).added, 2);
+  await tool('nutrition_update_product', { id: egg.id, data: { ...product, unit: { label: 'piece', grams: 60 } } });
+  assert.equal((await tool('nutrition_add_meals', command)).added, 0);
+  const { entries } = await tool('nutrition_list_meals', { day });
+  const saved = entries.find(({ name }) => name === 'Egg').details;
+  assert.equal(saved.grams, 110);
+  assert.equal(saved.units, 2);
+  assert.deepEqual(saved.unit, product.unit);
+  assert.equal(entries.find(({ name }) => name === 'Omelet').details.grams, 100);
+});
+
+test('nutrition goals are shared between MCP and HTTP and scoped to the owner', async (t) => {
+  const app = openWorker(t);
+  const path = '/api/nutrition/goals';
+  const write = (body) => app.rpc('tools/call', toolArgs('nutrition_update_goals', body));
+  assert.deepEqual((await app.api(path)).data, {});
+  assert.equal((await write({ calories: 2100, protein_g: 110 })).isError ?? false, false);
+  assert.deepEqual((await app.api(path)).data, { calories: 2100, protein_g: 110 });
+  assert.deepEqual((await app.api(path, { owner: 'another-owner' })).data, {});
+  assert.equal((await write({ calories: -1 })).isError, true);
+  await write({ protein_g: null, fat_g: 65 });
+  const result = await app.rpc('tools/call', toolArgs('nutrition_get_goals', {}));
+  assert.equal(result.isError, false);
+  assert.deepEqual(JSON.parse(result.content[0].text), { calories: 2100, fat_g: 65 });
+});
+
 test('serves existing pages with their own entry contract', async (t) => {
   const app = openWorker(t);
-  for (const [page, kind, max] of [['/nutrition/', 'food', 20000], ['/workouts', 'workout', 1440]]) {
+  for (const [page, max] of [['/nutrition/edit', 20000], ['/workouts/edit', 1440]]) {
     const html = await (await app.fetch(page)).text();
-    assert.match(html, new RegExp('data-week-kind="' + kind + '"'));
     assert.match(html, new RegExp('max="' + max + '"'));
     assert.doesNotMatch(html, /{{\w+}}/);
   }
   assert.equal((await app.fetch('/')).status, 200);
+  for (const [path, heading] of [
+    ['/nutrition/', 'Nutrition'], ['/nutrition/products', 'Products'],
+    ['/nutrition/recipes', 'Recipes'],
+  ]) {
+    const response = await app.fetch(path);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, new RegExp('<h1>' + heading + '</h1>'));
+    assert.doesNotMatch(html, /{{\w+}}/);
+  }
   assert.equal((await app.fetch('/app.js')).status, 200);
 });
 
-test('both clients use the same schema, mutation, permissions and weekly view', async (t) => {
+test('overview reads nutrition and completed workouts while food writes use the meal API', async (t) => {
   const app = openWorker(t);
-  assert.deepEqual((await app.rpc('server/discover')).supportedVersions, ['2026-07-28']);
-  const { tools } = await app.rpc('tools/list');
-  assert.equal(tools.length, 6);
-  const items = tools.find(({ name }) => name === 'add_journal_entries').inputSchema.properties.entries.items;
-  assert.equal(items.oneOf.find(({ properties }) => properties.kind.enum[0] === 'workout').properties.amount.maximum, 1440);
-
-  const invalid = batch([{ ...workout, amount: 1441 }]);
-  assert.equal((await app.api('/api/entries/batch', add(invalid))).status, 400);
-  assert.equal((await app.rpc('tools/call', toolArgs('add_journal_entries', invalid))).isError, true);
-  assert.equal((await app.api('/api/nutrition/batch', add(batch([workout])))).status, 400);
-
-  const good = batch([food, workout]);
-  const result = await app.rpc('tools/call', toolArgs('add_journal_entries', good));
-  assert.deepEqual(JSON.parse(result.content[0].text), { day, added: 2, already_saved: 0 });
-  assert.equal((await app.api('/api/nutrition/batch', add(batch([{ name: 'Суп', amount: 150 }])))).status, 200);
-  assert.equal((await app.api('/api/nutrition/batch', add(batch([food], undefined, '2026-11-28')))).status, 200);
-
-  const url = '/api/entries/view?from=2026-11-29&to=' + day;
-  const { data: view } = await app.api(url);
-  assert.equal(view.entries.length, 3);
-  assert.deepEqual(view.totals, { [day]: { food: { count: 2, amount: 500 }, workout: { count: 1, amount: 20 } } });
-  assert.deepEqual((await app.api(url, { owner: 'other' })).data, { entries: [], totals: {} });
-  assert.equal((await app.api(url, { owner: null })).status, 401);
-  assert.equal((await app.api('/api/entries/batch', { ...add(good), mutation: false })).status, 403);
-  const denied = await app.rpc('tools/call', toolArgs('add_journal_entries', good), null);
+  const input = batch([food]);
+  const result = await app.rpc('tools/call', toolArgs('add_overview_entries', input));
+  assert.deepEqual(JSON.parse(result.content[0].text), { day, added: 1, already_saved: 0 });
+  assert.equal((await app.api('/api/nutrition/batch', add(input))).data.replayed, true);
+  assert.equal((await app.api('/api/entries/batch', add(batch([{ kind: 'workout', name: 'Walk', amount: 20 }])))).status, 400);
+  const workoutPath = '/api/workouts/' + day;
+  assert.equal((await app.api(workoutPath + '/result', { method: 'PUT', body: {
+    status: 'completed', duration_minutes: 20, exercises: [],
+  } })).status, 200);
+  const viewPath = '/api/entries/view?from=2026-11-29&to=' + day;
+  const { data: view } = await app.api(viewPath);
+  assert.deepEqual(view.totals[day], {
+    food: { count: 1, amount: 350, nutrition: food.nutrition }, workout: { count: 1, amount: 20 },
+  });
+  assert.deepEqual((await app.api(viewPath, { owner: 'other' })).data, { entries: [], totals: {} });
+  assert.equal((await app.api(viewPath, { owner: null })).status, 401);
+  assert.equal((await app.api('/api/entries/batch', { ...add(input), mutation: false })).status, 403);
+  const denied = await app.rpc('tools/call', toolArgs('add_overview_entries', input), null);
   assert.equal(denied.isError, true);
-
-  const { id } = view.entries.find(({ kind }) => kind === 'workout');
-  assert.equal((await app.api('/api/nutrition/' + id)).status, 404);
-  assert.equal((await app.api('/api/workouts/' + id, { method: 'PUT', body: { ...workout, day, amount: 30 } })).status, 200);
-  const listed = await app.rpc('tools/call', toolArgs('workouts_list_sessions', { day }));
-  assert.deepEqual(JSON.parse(listed.content[0].text).entries, [{ ...workout, amount: 30 }]);
-  assert.equal((await app.api('/api/entries/' + id, { method: 'DELETE', owner: 'other' })).status, 200);
-  assert.equal((await app.api('/api/entries/' + id)).status, 200);
-  assert.equal((await app.api('/api/workouts/' + id, { method: 'DELETE' })).status, 200);
-  assert.equal((await app.api('/api/entries/' + id)).status, 404);
-  assert.equal((await app.api('/api/entries/view?from=2026-11-01&to=' + day)).status, 400);
 });
 
 test('racing writes, cross-client replay and edited replays leave a single complete batch', async (t) => {
   const app = openWorker(t);
-  const input = batch([food, workout]);
+  const input = batch([food, { ...food, name: 'Soup' }]);
   const [http, mcp] = await Promise.all([
     app.api('/api/entries/batch', add(input)),
-    app.rpc('tools/call', toolArgs('add_journal_entries', input)),
+    app.rpc('tools/call', toolArgs('add_overview_entries', input)),
   ]);
   assert.equal(http.status, 200);
   const { replayed, entries } = http.data;
   assert.equal(JSON.parse(mcp.content[0].text).added, replayed ? 2 : 0);
   assert.equal((await app.api('/api/entries/batch', add(input))).data.replayed, true);
-  assert.equal((await app.api('/api/entries/batch', add({ ...input, entries: [workout, food] }))).status, 409);
-  const changed = await app.rpc('tools/call', toolArgs('add_journal_entries', { ...input, entries: [food, workout, food] }));
+  assert.equal((await app.api('/api/entries/batch', add({ ...input, entries: [...input.entries].reverse() }))).status, 409);
+  const changed = await app.rpc('tools/call', toolArgs('add_overview_entries', { ...input, entries: [...input.entries, food] }));
   assert.equal(changed.isError, true);
   assert.equal((await app.api('/api/entries?day=' + day)).data.length, 2);
 
@@ -147,182 +241,314 @@ test('racing writes, cross-client replay and edited replays leave a single compl
   assert.equal((await app.api('/api/entries/batch', { ...add(input), owner: 'other' })).data.replayed, false);
 });
 
-test('a failed SQL insert rolls back both the journal entries and the operation key', async (t) => {
+test('a failed SQL insert rolls back the full meal batch and its operation key', async (t) => {
   const app = openWorker(t);
   app.sqlite.exec(
-    "CREATE TRIGGER reject_workout BEFORE INSERT ON workout_sessions " +
+    "CREATE TRIGGER reject_meal BEFORE INSERT ON nutrition_entries WHEN NEW.name = 'Soup' " +
       "BEGIN SELECT RAISE(ABORT, 'test rejection'); END"
   );
-  const input = batch([food, workout]);
+  const input = batch([food, { ...food, name: 'Soup' }]);
   assert.equal((await app.api('/api/entries/batch', add(input))).status, 503);
   assert.deepEqual((await app.api('/api/entries?day=' + day)).data, []);
-  assert.equal(app.sqlite.prepare('SELECT count(*) AS count FROM journal_operations').get().count, 0);
-  app.sqlite.exec('DROP TRIGGER reject_workout');
+  assert.equal(app.sqlite.prepare('SELECT count(*) AS count FROM creation_operations').get().count, 0);
+  app.sqlite.exec('DROP TRIGGER reject_meal');
   assert.equal((await app.api('/api/entries/batch', add(input))).data.added, 2);
 });
 
-test('migration preserves existing rows, legacy routes and legacy MCP operation IDs', async (t) => {
-  const singleId = crypto.randomUUID();
-  const batchId = '791ce646-204d-4973-9359-c3064e20a137';
-  // This is the deterministic entry ID emitted by the previous worker for this batch's first item.
-  const legacyBatchEntry = '3aac5968-180a-1e97-8cf3-64df9c66de57';
-  const app = openWorker(t, (sqlite) => {
-    const insert = sqlite.prepare('INSERT INTO journal_entries (owner_id, id, kind, day, name, amount) VALUES (?, ?, ?, ?, ?, ?)');
-    insert.run('test-owner', singleId, food.kind, day, food.name, food.amount);
-    insert.run('test-owner', legacyBatchEntry, workout.kind, day, workout.name, workout.amount);
-  });
-  const path = '/api/nutrition/' + singleId;
-  assert.equal((await app.api(path, add({ ...food, day }))).data.id, singleId);
-  assert.equal((await app.api(path, add({ ...food, day, amount: 400 }))).status, 409);
-  const changedBatch = await app.rpc('tools/call', toolArgs('add_journal_entries', batch([workout, food], batchId)));
-  assert.equal(changedBatch.isError, true);
-  const oldBatch = await app.rpc('tools/call', toolArgs('add_journal_entries', batch([workout], batchId)));
-  assert.deepEqual(JSON.parse(oldBatch.content[0].text), { day, added: 0, already_saved: 1 });
-  assert.equal((await app.api('/api/entries?day=' + day)).data.length, 2);
-  assert.equal((await app.api('/api/nutrition', add({ ...food, day }))).status, 201);
-});
-
-test('nutrition and workouts own separate scoped tools and contribute to the overview', async (t) => {
+test('workout plans and results share one day, preserve variable sets, and isolate owners', async (t) => {
   const app = openWorker(t);
-  const batchId = crypto.randomUUID();
-  const { tools } = await app.rpc('tools/list');
-  const nutrition = tools.find(({ name }) => name === 'nutrition_add_meals');
-  const workouts = tools.find(({ name }) => name === 'workouts_add_sessions');
-  assert.equal(nutrition.inputSchema.properties.entries.items.properties.amount.maximum, 20000);
-  assert.equal(workouts.inputSchema.properties.entries.items.properties.amount.maximum, 1440);
+  const tool = async (name, args) => {
+    const result = await app.rpc('tools/call', toolArgs(name, args));
+    assert.equal(result.isError, false, result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  };
+  const path = '/api/workouts/' + day;
+  const { id } = await tool('workouts_add_exercise', { name: 'Leg press' });
+  assert.deepEqual(await tool('workouts_list_exercises', {}), [{ id, name: 'Leg press' }]);
+  assert.deepEqual((await app.api('/api/workouts/exercises', { owner: 'other' })).data, []);
+  assert.equal((await app.api('/api/workouts/exercises/' + id, { method: 'PUT', owner: 'other', body: { name: 'No' } })).status, 404);
 
-  const rejected = await app.rpc('tools/call', toolArgs('workouts_add_sessions', batch([food], batchId)));
-  assert.equal(rejected.isError, true);
-  const meal = batch([{ name: food.name, amount: food.amount }], batchId);
-  const exercise = batch([{ name: workout.name, amount: workout.amount }], batchId);
-  const [savedMeal, savedExercise] = await Promise.all([
-    app.rpc('tools/call', toolArgs('nutrition_add_meals', meal)),
-    app.rpc('tools/call', toolArgs('workouts_add_sessions', exercise)),
+  const plan = {
+    start_time: '18:30', duration_minutes: 45, exercises: [
+      { exercise_id: id, sets: [{ reps: 12, weight_kg: 50 }, { reps: 8, weight_kg: 60 }] },
+    ],
+  };
+  const result = {
+    status: 'partial', duration_minutes: 32, notes: 'Stopped early',
+    exercises: [{ exercise_id: id, outcome: 'partial', sets: [{ reps: 10, weight_kg: 50 }] }],
+  };
+  await Promise.all([
+    tool('workouts_set_plan', { day, ...plan }),
+    app.api(path + '/result', { method: 'PUT', body: result }).then((response) => assert.equal(response.status, 200)),
   ]);
-  assert.equal(JSON.parse(savedMeal.content[0].text).added, 1);
-  assert.equal(JSON.parse(savedExercise.content[0].text).added, 1);
+  assert.equal(app.sqlite.prepare('SELECT count(*) AS count FROM workout_days').get().count, 1);
+  const saved = await tool('workouts_get_day', { day });
+  assert.deepEqual(saved.plan.exercises[0].sets, plan.exercises[0].sets);
+  assert.deepEqual(saved.result.exercises[0].sets, result.exercises[0].sets);
+  assert.equal(saved.result.notes, result.notes);
+  assert.equal(saved.plan.start_time, '18:30');
+  assert.deepEqual((await app.api(path, { owner: 'other' })).data, { day, plan: null, result: null });
+  assert.equal((await app.api(path, { owner: null })).status, 401);
+  assert.equal((await app.api(path + '/plan', { method: 'PUT', mutation: false, body: plan })).status, 403);
+  assert.equal((await app.api(path + '/plan', { method: 'PUT', body: {
+    ...plan, exercises: [{ exercise_id: id, sets: [{ reps: 0 }] }],
+  } })).status, 400);
+  assert.equal((await app.api(path + '/plan', { method: 'PUT', body: { ...plan, exercises: [...plan.exercises, ...plan.exercises] } })).status, 400);
+  assert.equal((await app.api(path + '/result', { method: 'PUT', body: { ...result, status: 'completed' } })).status, 400);
+  assert.equal((await app.api('/api/workouts/batch', add(batch([])))).status, 405);
+  const rename = await tool('workouts_update_exercise', { id, name: 'Machine leg press' });
+  assert.equal(rename.name, 'Machine leg press');
+  await tool('workouts_delete_exercise', { id });
+  await tool('workouts_set_plan', { day, ...plan, duration_minutes: 50 });
+  const updated = await tool('workouts_get_day', { day });
+  assert.equal(updated.plan.exercises[0].name, 'Leg press');
+  assert.deepEqual(updated.result, saved.result);
+  const days = await tool('workouts_list_days', { from: day, to: day });
+  assert.deepEqual(days, [updated]);
 
-  const nutritionEntries = (await app.api('/api/nutrition?day=' + day)).data;
-  const workoutEntries = (await app.api('/api/workouts?day=' + day)).data;
-  assert.deepEqual(nutritionEntries.map(({ kind }) => kind), ['food']);
-  assert.deepEqual(workoutEntries.map(({ kind }) => kind), ['workout']);
-
-  const overview = await app.api('/api/entries/view?from=' + day + '&to=' + day);
-  assert.deepEqual(overview.data.totals[day], {
-    food: { count: 1, amount: food.amount },
-    workout: { count: 1, amount: workout.amount },
-  });
+  await tool('workouts_set_result', { day, status: 'skipped', notes: 'Away', exercises: [] });
+  const skipped = await tool('workouts_get_day', { day });
+  assert.equal(skipped.result.status, 'skipped');
+  assert.deepEqual(skipped.plan, updated.plan);
+  assert.deepEqual((await app.api('/api/entries?day=' + day)).data, []);
+  await tool('workouts_delete_day', { day });
+  assert.deepEqual(await tool('workouts_get_day', { day }), { day, plan: null, result: null });
 });
 
-test('mixed requests enforce both feature rules before saving any entry', async (t) => {
+test('marking exercises links actual sets to the plan and keeps concurrent results', async (t) => {
   const app = openWorker(t);
-  const invalidSession = { ...workout, amount: 0 };
-  const invalidMeal = { ...food, amount: 20001 };
+  const path = '/api/workouts/' + day;
+  const catalog = '/api/workouts/exercises';
+  const press = (await app.api(catalog, add({ name: 'Press' }))).data;
+  const pull = (await app.api(catalog, add({ name: 'Pull-up' }))).data;
+  const planned = [
+    { exercise_id: press.id, sets: [{ reps: 12, weight_kg: 50 }, { reps: 8, weight_kg: 70 }] },
+    { exercise_id: pull.id, sets: [{ reps: 5 }] },
+  ];
+  assert.equal((await app.api(path + '/plan', { method: 'PUT', body: { exercises: planned } })).status, 200);
+  const patch = (id, outcome, owner) => app.api(path + '/result/exercises/' + id, { method: 'PATCH', body: { outcome }, owner });
+  assert.equal((await patch(press.id, 'completed', 'other')).status, 404);
+  const outcomes = await Promise.all([
+    app.rpc('tools/call', toolArgs('workouts_mark_exercise', { day, exercise_id: press.id, outcome: 'completed' })),
+    patch(pull.id, 'skipped'),
+  ]);
+  assert.equal(outcomes[0].isError, false);
+  assert.equal(outcomes[1].status, 200);
+  const saved = (await app.api(path)).data;
+  assert.equal(saved.result.status, 'partial');
+  const actual = Object.fromEntries(saved.result.exercises.map((row) => [row.exercise_id, row]));
+  assert.deepEqual(actual[press.id].sets, planned[0].sets);
+  assert.deepEqual(actual[pull.id].sets, []);
+  assert.deepEqual((await patch(press.id, 'completed')).data, saved);
+  assert.equal((await patch(press.id, 'skipped')).status, 409);
+  assert.deepEqual((await app.api(path)).data.plan, saved.plan);
+});
 
-  for (const [path, invalid, valid, message] of [
-    ['/api/workouts/batch', invalidSession, food, /длительность/],
-    ['/api/nutrition/batch', invalidMeal, workout, /калории/],
-  ]) {
-    const scoped = await app.api(path, add(batch([invalid])));
-    const combined = await app.api('/api/entries/batch', add(batch([valid, invalid])));
-    assert.equal(scoped.status, 400);
-    assert.deepEqual(combined, scoped);
-    assert.match(combined.data.error, message);
-  }
+test('food batches retain order and reject workout entries', async (t) => {
+  const app = openWorker(t);
+  const invalid = batch([food, { ...food, kind: 'workout' }]);
+  assert.equal((await app.api('/api/entries/batch', add(invalid))).status, 400);
   assert.deepEqual((await app.api('/api/entries?day=' + day)).data, []);
+  const input = batch([food, { ...food, name: 'Soup' }]);
+  const saved = await app.api('/api/entries/batch', add(input));
+  assert.equal(saved.status, 200);
+  assert.deepEqual((await app.api('/api/entries?day=' + day)).data, saved.data.entries);
+  assert.equal((await app.api('/api/nutrition/batch', add(input))).data.replayed, true);
   const method = await app.fetch('/api/nutrition/batch');
   assert.equal(method.status, 405);
   assert.equal(method.headers.get('Allow'), 'POST');
-  assert.equal((await app.fetch('/api/nutrition/')).status, 404);
+  assert.equal((await app.fetch('/api/nutrition/view', { method: 'HEAD' })).status, 405);
 });
 
-test('new entries use feature tables and mixed input keeps its original order', async (t) => {
+test('single-entry retries never restore a deleted entry', async (t) => {
   const app = openWorker(t);
-  const input = batch([workout, food, { ...workout, name: 'Бег' }]);
-  const saved = await app.api('/api/entries/batch', add(input));
-  assert.equal(saved.status, 200);
-  assert.equal(app.sqlite.prepare("SELECT name FROM sqlite_schema WHERE name = 'journal_entries'").get(), undefined);
-  assert.equal(app.sqlite.prepare('SELECT calories FROM nutrition_entries').get().calories, food.amount);
-  assert.deepEqual(app.sqlite.prepare('SELECT duration_minutes FROM workout_sessions').all().map((row) => row.duration_minutes),
-    [workout.amount, workout.amount]);
-  assert.deepEqual((await app.api('/api/entries?day=' + day)).data, saved.data.entries);
-  assert.equal((await app.api('/api/entries/batch', add(input))).data.replayed, true);
-});
-
-test('migration and later moves between features preserve identity and order', async (t) => {
-  const legacyId = crypto.randomUUID();
-  const app = openWorker(t, (sqlite) => {
-    sqlite.prepare(
-      'INSERT INTO journal_entries (owner_id, id, kind, day, name, amount, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).run('test-owner', legacyId, food.kind, day, food.name, food.amount, 1700000000);
-  });
-  const created = await app.api('/api/entries/batch', add(batch([workout])));
-  const newId = created.data.entries[0].id;
-  const legacyPath = '/api/nutrition/' + legacyId;
-  assert.equal((await app.api(legacyPath)).data.id, legacyId);
-  assert.equal((await app.api('/api/workouts/' + legacyId, { method: 'PUT', body: { ...workout, day } })).status, 404);
-
-  const update = await app.api(legacyPath, { method: 'PUT', body: { ...food, day, amount: 400 } });
-  assert.equal(update.status, 200);
-  assert.equal(app.sqlite.prepare("SELECT name FROM sqlite_schema WHERE name = 'journal_entries'").get(), undefined);
-  assert.equal(app.sqlite.prepare('SELECT calories FROM nutrition_entries WHERE id = ?').get(legacyId).calories, 400);
-
-  const atOverview = '/api/entries/' + legacyId;
-  const moved = await app.api(atOverview, { method: 'PUT', body: { ...workout, day } });
-  assert.deepEqual(moved.data, { id: legacyId, ...workout, day });
-  assert.equal((await app.api(legacyPath)).status, 404);
-  assert.equal(app.sqlite.prepare('SELECT created_at FROM workout_sessions WHERE id = ?').get(legacyId).created_at, 1700000000);
-  assert.deepEqual((await app.api('/api/entries?day=' + day)).data.map(({ id }) => id), [legacyId, newId]);
-  assert.equal((await app.api(atOverview, { method: 'DELETE' })).status, 200);
-  assert.equal((await app.api(atOverview)).status, 404);
-  assert.equal(app.sqlite.prepare('SELECT count(*) AS count FROM workout_sessions').get().count, 1);
-});
-
-test('a failed move between features rolls back the new row and leaves the original intact', async (t) => {
-  const id = crypto.randomUUID();
-  const app = openWorker(t, (sqlite) => {
-    sqlite.prepare('INSERT INTO journal_entries (owner_id, id, kind, day, name, amount) VALUES (?, ?, ?, ?, ?, ?)')
-      .run('test-owner', id, food.kind, day, food.name, food.amount);
-  });
-  app.sqlite.exec(
-    "CREATE TRIGGER reject_meal_delete BEFORE DELETE ON nutrition_entries " +
-      "BEGIN SELECT RAISE(ABORT, 'test rejection'); END"
-  );
-
-  const path = '/api/entries/' + id;
-  assert.equal((await app.api(path, { method: 'PUT', body: { ...workout, day } })).status, 503);
-  assert.equal((await app.api(path)).data.amount, food.amount);
-  assert.equal(app.sqlite.prepare('SELECT count(*) AS count FROM workout_sessions').get().count, 0);
-});
-
-test('operation receipts created by the previous worker still prevent resurrection', async (t) => {
-  const id = crypto.randomUUID();
-  const entry = { id, kind: food.kind, day, name: food.name, amount: food.amount };
-  const fingerprint = createHash('sha256').update(JSON.stringify([entry])).digest('hex');
-  const app = openWorker(t, (sqlite) => {
-    sqlite.prepare(
-      'INSERT INTO journal_operations (owner_id, operation_id, fingerprint, attempt, added) VALUES (?, ?, ?, ?, ?)'
-    ).run('test-owner', 'entry:' + id, fingerprint, crypto.randomUUID(), 1);
-  });
-
-  const path = '/api/nutrition/' + id;
+  const path = '/api/nutrition/' + crypto.randomUUID();
+  const entry = { ...food, day };
   assert.equal((await app.api(path, add(entry))).status, 200);
+  assert.equal((await app.api(path, { method: 'DELETE' })).status, 200);
+  assert.equal((await app.api(path, add(entry))).data.replayed, true);
+  assert.equal((await app.api(path, add({ ...entry, name: 'Changed' }))).status, 409);
   assert.equal((await app.api(path)).status, 404);
-  assert.equal((await app.api(path, add({ ...entry, amount: 500 }))).status, 409);
-  assert.equal(app.sqlite.prepare('SELECT count(*) AS count FROM nutrition_entries').get().count, 0);
 });
 
-test('incompatible legacy data aborts the entire schema migration', (t) => {
-  const db = new DatabaseSync(':memory:');
-  t.after(() => db.close());
-  for (const migration of migrations.slice(0, -1)) applySqliteMigration(db, migration);
-  const insert = db.prepare(
-    'INSERT INTO journal_entries (owner_id, id, kind, day, name, amount) VALUES (?, ?, ?, ?, ?, ?)'
-  );
-  insert.run('test-owner', crypto.randomUUID(), food.kind, day, food.name, food.amount);
-  insert.run('test-owner', crypto.randomUUID(), workout.kind, day, workout.name, 0);
+test('nutrition and workouts work with the overview route disabled', async (t) => {
+  const scopedApi = createApi().route('/', nutritionApi).route('/', workoutsApi);
+  const app = openWorker(t, (request, { DB }) =>
+    scopedApi.fetch(request, { openDb: () => createDbContext(DB, request.headers.get('oai-authenticated-user-id')) }));
+  assert.equal((await app.api('/api/entries?day=' + day)).status, 404);
+  assert.equal((await app.api('/api/nutrition/batch', add(batch([food])))).status, 200);
+  assert.equal((await app.api('/api/workouts/' + day + '/plan', { method: 'PUT', body: { duration_minutes: 30, exercises: [] } })).status, 200);
+  assert.deepEqual((await app.api('/api/nutrition?day=' + day)).data.map(({ kind }) => kind), ['food']);
+  assert.equal((await app.api('/api/workouts/' + day)).data.plan.duration_minutes, 30);
+});
 
-  assert.throws(() => applySqliteMigration(db, migrations.at(-1)), /CHECK constraint/);
-  assert.equal(db.prepare('SELECT count(*) AS count FROM journal_entries').get().count, 2);
-  assert.equal(db.prepare('SELECT count(*) AS count FROM nutrition_entries').get().count, 0);
+test('portion nutrition uses catalog data, overrides client nutrition and survives catalog changes', async (t) => {
+  const app = openWorker(t);
+  const per100 = { calories: 46, protein_g: 3.5, fat_g: 1.5, carbs_g: 4.7 };
+  const milk = { name: '1.5% Milk', per100, verified: true, reference: 'Label' };
+  const product = await app.api('/api/nutrition/products', add(milk));
+  assert.equal(product.status, 201);
+  assert.equal(product.data.verified, true);
+  assert.deepEqual((await app.api('/api/nutrition/products', { owner: 'other' })).data, []);
+  const source = { type: 'product', id: product.data.id };
+  const input = batch([{ grams: 250, source, nutrition: { calories: 1 } }]);
+  assert.equal((await app.api('/api/nutrition/batch', { ...add(input), owner: 'other' })).status, 404);
+
+  const first = await app.api('/api/nutrition/batch', add(input));
+  assert.equal(first.status, 200);
+  const entry = first.data.entries[0];
+  const expected = { calories: 115, protein_g: 8.75, fat_g: 3.75, carbs_g: 11.75 };
+  assert.deepEqual(entry.details, { grams: 250, nutrition: expected, source });
+  const url = '/api/nutrition/products/' + product.data.id;
+  const edit = { method: 'PUT', body: { ...milk, per100: { ...per100, calories: 50 } } };
+  assert.equal((await app.api(url, { ...edit, owner: 'other' })).status, 404);
+  assert.equal((await app.api(url, { method: 'DELETE', owner: 'other' })).status, 200);
+  assert.deepEqual((await app.api(url)).data, product.data);
+  assert.equal((await app.api(url, edit)).status, 200);
+  assert.equal((await app.api(url, { method: 'DELETE' })).status, 200);
+
+  const replay = await app.api('/api/nutrition/batch', add(input));
+  assert.equal(replay.data.replayed, true);
+  assert.deepEqual(replay.data.entries[0].details.nutrition, expected);
+  assert.equal((await app.api('/api/nutrition/batch', add({ ...input, entries: [{ grams: 200, source }] }))).status, 409);
+
+  const mixedView = await app.api('/api/entries/view?from=' + day + '&to=' + day);
+  assert.deepEqual(mixedView.data.totals[day].food.nutrition, expected);
+  const mealUrl = '/api/nutrition/' + entry.id;
+  assert.equal((await app.api(mealUrl, { method: 'DELETE', owner: 'other' })).status, 200);
+  assert.deepEqual((await app.api(mealUrl)).data, entry);
+  assert.equal((await app.api(mealUrl, { method: 'DELETE' })).status, 200);
+  assert.equal((await app.api('/api/nutrition/batch', add(input))).data.replayed, true);
+  assert.deepEqual((await app.api('/api/nutrition?day=' + day)).data, []);
+});
+
+test('recipes combine catalog and custom ingredients; MCP supports catalog and meal management', async (t) => {
+  const app = openWorker(t);
+  async function tool(name, args) {
+    const result = await app.rpc('tools/call', toolArgs(name, args));
+    assert.equal(result.isError, false, JSON.stringify(result.content));
+    return JSON.parse(result.content[0].text);
+  }
+  const { tools } = await app.rpc('tools/list');
+  for (const resource of ['product', 'recipe', 'meal']) {
+    for (const method of ['get', 'update', 'delete']) {
+      assert.ok(tools.some(({ name }) => name === 'nutrition_' + method + '_' + resource));
+    }
+  }
+
+  const cheeseNutrition = { calories: 100, protein_g: 12, fat_g: 4, carbs_g: 4 };
+  const applesNutrition = { calories: 50, protein_g: 0, fat_g: 0, carbs_g: 12.5 };
+  const cheese = await tool('nutrition_add_product', { name: 'Cottage cheese', per100: cheeseNutrition });
+  const updatedCheese = await tool('nutrition_update_product', {
+    id: cheese.id, data: { name: 'Cottage cheese', per100: cheeseNutrition, verified: true, reference: 'Label' },
+  });
+  assert.equal(updatedCheese.verified, true);
+  assert.equal((await tool('nutrition_get_product', { id: cheese.id })).reference, 'Label');
+  assert.equal((await tool('nutrition_list_products', {}))[0].id, cheese.id);
+  const ingredients = [
+    { product_id: cheese.id, grams: 150 },
+    { name: 'Applesauce', per100: applesNutrition, grams: 50 },
+  ];
+  const recipe = await tool('nutrition_add_recipe', {
+    name: 'Cottage cheese dessert', instructions: 'Mix.', yield_grams: 175, ingredients,
+  });
+  assert.deepEqual(recipe.nutrition, { calories: 175, protein_g: 18, fat_g: 6, carbs_g: 12.25 });
+  assert.equal((await tool('nutrition_get_recipe', { id: recipe.id })).instructions, 'Mix.');
+  assert.equal((await tool('nutrition_list_recipes', {}))[0].id, recipe.id);
+  await tool('nutrition_delete_product', { id: cheese.id });
+  const edited = await tool('nutrition_update_recipe', {
+    id: recipe.id, data: { name: recipe.name, instructions: 'Chill.', yield_grams: 175, ingredients },
+  });
+  assert.equal(edited.instructions, 'Chill.');
+  assert.deepEqual(edited.nutrition, recipe.nutrition);
+
+  const added = await tool('nutrition_add_meals', batch([{ grams: 87.5, source: { type: 'recipe', id: recipe.id } }]));
+  assert.equal(added.added, 1);
+  const { entries } = await tool('nutrition_list_meals', { day });
+  assert.deepEqual(entries[0].details.nutrition, { calories: 87.5, protein_g: 9, fat_g: 3, carbs_g: 6.13 });
+  await tool('nutrition_delete_recipe', { id: recipe.id });
+  assert.equal((await tool('nutrition_get_meal', { id: entries[0].id })).details.nutrition.calories, 87.5);
+  await tool('nutrition_update_meal', {
+    id: entries[0].id, data: { day, name: 'Dessert', grams: 80, nutrition: entries[0].details.nutrition },
+  });
+  assert.equal((await tool('nutrition_get_meal', { id: entries[0].id })).name, 'Dessert');
+  await tool('nutrition_delete_meal', { id: entries[0].id });
+  assert.deepEqual((await tool('nutrition_list_meals', { day })).entries, []);
+});
+
+test('custom portions require complete nutrition and contribute precise totals', async (t) => {
+  const app = openWorker(t);
+  assert.equal((await app.api('/api/nutrition', add({ day, name: 'Calories only', amount: 100 }))).status, 400);
+  const precise = { calories: 123.45, protein_g: 10, fat_g: 3, carbs_g: 15 };
+  const item = { kind: 'food', name: 'Salad', grams: 125, nutrition: precise };
+  const added = await app.api('/api/entries/batch', add(batch([item])));
+  assert.equal(added.status, 200);
+  assert.equal(added.data.entries[0].details.grams, 125);
+  const invalid = await app.api('/api/nutrition/batch', add(batch([{ ...item, nutrition: { calories: 123 } }])));
+  assert.equal(invalid.status, 400);
+  const { data } = await app.api('/api/nutrition/view?from=' + day + '&to=' + day);
+  assert.deepEqual(data.totals[day].food.nutrition, precise);
+});
+
+test('job search shares profiles and deduplicated vacancy history between MCP and HTTP', async (t) => {
+  const app = openWorker(t);
+  const profiles = '/api/jobs/profiles';
+  const vacancies = '/api/jobs/vacancies';
+  const cv = btoa('%PDF-1.7\nSynthetic CV');
+  const input = {
+    name: 'IT', description: 'Support and systems roles', locations: 'Göteborg',
+    instructions: 'Prefer permanent jobs', cv_text: 'Three years in support', cv_pdf: cv, active: true,
+  };
+  const created = await app.api(profiles, add(input));
+  assert.equal(created.status, 201);
+  const { id } = created.data;
+  const profile = profiles + '/' + id;
+  const { tools } = await app.rpc('tools/list');
+  assert.ok(tools.find(({ name }) => name === 'jobs_add_vacancies').inputSchema.required.includes('task_id'));
+  const call = (name, args, owner) => app.rpc('tools/call', toolArgs(name, args), owner);
+  const success = async (name, args, owner) => {
+    const result = await call(name, args, owner);
+    assert.equal(result.isError, false, result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  };
+  assert.deepEqual(await success('jobs_list_profiles', {}), [{ id, name: 'IT', active: true }]);
+  assert.deepEqual(await success('jobs_list_profiles', {}, 'other'), []);
+  assert.equal((await success('jobs_get_profile', { profile_id: id })).cv_text, input.cv_text);
+  assert.equal((await call('jobs_get_profile', { profile_id: id }, 'other')).isError, true);
+  assert.equal((await app.api(profile + '/cv', { owner: 'other' })).status, 404);
+  assert.equal(await (await app.fetch(profile + '/cv')).text(), atob(cv));
+
+  const entry = {
+    profile_id: id, title: 'IT technician', employer: 'Test employer', location: 'Göteborg',
+    source_url: 'https://example.test/it?utm_source=feed', platsbanken_url: 'https://arbetsformedlingen.se/platsbanken/annonser/42',
+    notes: 'Requires help desk experience', posted_on: '2026-12-01',
+  };
+  const args = { entries: [entry] };
+  assert.equal((await call('jobs_add_vacancies', args, 'other')).isError, true);
+  assert.equal((await call('jobs_add_vacancies', { entries: [entry, { ...entry, profile_id: crypto.randomUUID() }] })).isError, true);
+  assert.deepEqual((await app.api(vacancies)).data.entries, []);
+  const first = await success('jobs_add_vacancies', args);
+  assert.equal(first.added, 1);
+  const vacancy = vacancies + '/' + first.entries[0].id;
+  assert.equal((await success('jobs_add_vacancies', { entries: [{ ...entry, source_url: entry.platsbanken_url }] })).skipped, 1);
+  assert.equal((await app.api(vacancies + '?q=' + encodeURIComponent('GÖTEBORG'))).data.entries.length, 1);
+  assert.equal((await app.api(vacancy)).data.notes, entry.notes);
+  assert.equal((await app.api(vacancy, { method: 'PATCH', body: { status: 'applied' }, owner: 'other' })).status, 404);
+  assert.equal((await app.api(vacancy, { method: 'PATCH', body: { status: 'applied' } })).data.status, 'applied');
+  assert.equal((await success('jobs_add_vacancies', args)).skipped, 1);
+  assert.equal((await app.api(vacancy)).data.status, 'applied');
+  assert.equal((await app.api(vacancy, { method: 'DELETE' })).status, 200);
+  assert.equal((await app.api(vacancy, { method: 'DELETE' })).status, 200);
+  assert.equal((await app.api(vacancy)).status, 404);
+  assert.deepEqual((await app.api(vacancies)).data.entries, []);
+  const history = await success('jobs_list_vacancies', {});
+  assert.equal(history.entries.length, 1);
+  assert.ok(history.entries[0].removed_at);
+  assert.equal((await success('jobs_add_vacancies', args)).skipped, 1);
+
+  const { cv_pdf, ...edit } = input;
+  assert.equal((await app.api(profile, { method: 'PUT', body: { ...edit, active: false } })).data.has_pdf, true);
+  assert.equal((await call('jobs_add_vacancies', args)).isError, true);
+  assert.equal((await app.api(profile, { method: 'PUT', body: { ...edit, cv_pdf: null } })).data.has_pdf, false);
+  assert.equal((await app.api(profile + '/cv')).status, 404);
 });

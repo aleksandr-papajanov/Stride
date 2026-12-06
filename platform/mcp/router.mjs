@@ -1,13 +1,13 @@
-import { headers, json } from '../http.mjs';
+import { headers, HttpError, json } from '../http.mjs';
 import { serverName } from '../brand.mjs';
 import { toolFailure } from './result.mjs';
 
 const protocolVersion = '2026-07-28';
 
-export function mcpRouter(tools) {
+export function mcpRouter(tools, instructions) {
   const definitions = tools.map(({ call, ...definition }) => definition);
   const handlers = new Map(tools.map(({ name, call }) => [name, call]));
-  return async (request, send) => {
+  return async (request, send, openDb) => {
     if (request.method !== 'POST') return new Response(null, { status: 405, headers: { ...headers, Allow: 'POST' } });
     let message;
     try {
@@ -22,20 +22,20 @@ export function mcpRouter(tools) {
     if (!Object.hasOwn(message, 'id')) return new Response(null, { status: 202, headers });
     switch (message.method) {
       case 'server/discover':
-        return respond({ supportedVersions: [protocolVersion], capabilities: { tools: {} } });
+        return respond({ supportedVersions: [protocolVersion], capabilities: { tools: {} }, instructions });
       case 'initialize':
-        return respond({ protocolVersion, capabilities: { tools: {} }, serverInfo: { name: serverName, version: '1.0.0' } });
+        return respond({ protocolVersion, capabilities: { tools: {} }, serverInfo: { name: serverName, version: '1.0.0' }, instructions });
       case 'ping':
         return respond({});
       case 'tools/list':
         return respond({ tools: definitions });
       case 'tools/call': {
         const call = handlers.get(message.params?.name);
-        if (!call) return respond(toolFailure('Неизвестный инструмент.'));
+        if (!call) return respond(toolFailure('Unknown tool.'));
         try {
-          return respond(await call(send, message.params.arguments ?? {}));
-        } catch {
-          return respond(toolFailure('Не удалось выполнить инструмент.'));
+          return respond(await call(send, message.params.arguments ?? {}, openDb));
+        } catch (error) {
+          return respond(toolFailure(error instanceof HttpError ? error.message : 'The tool could not complete the request.'));
         }
       }
       default:

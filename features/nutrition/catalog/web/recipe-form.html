@@ -1,0 +1,25 @@
+<form class="editor-form" aria-label="Recipe" @submit.prevent="saveRecipe">
+  <h2 x-text="recipeHeading"></h2>
+  <label>Recipe name<input x-ref="recipeName" x-model="recipe.name" maxlength="{{catalogNameLimit}}" required :disabled="controlsDisabled"></label>
+  <label>Cooked yield, g<input type="number" min="0.01" max="{{gramsLimit}}" step="0.01" x-model="recipe.yield_grams" placeholder="Defaults to total ingredient weight" :disabled="controlsDisabled"></label>
+  <fieldset class="nutrient-grid">
+    <legend>Optional serving unit</legend>
+    <label>Unit name<input x-model="recipe.unit_label" maxlength="{{unitLabelLimit}}" placeholder="e.g. serving" :disabled="controlsDisabled"></label>
+    <label>Units in the full recipe<input type="number" min="0.000001" step="any" x-model="recipe.yield_units" :disabled="controlsDisabled"></label>
+  </fieldset>
+  <label>Instructions<textarea rows="4" x-model="recipe.instructions" maxlength="{{recipeInstructionsLimit}}" :disabled="controlsDisabled"></textarea></label>
+  <section class="ingredient-summary" aria-label="Recipe ingredients">
+    <h3>Ingredients</h3>
+    <p x-show="!recipe.ingredients.length">No ingredients yet.</p>
+    <ul>
+      <template x-for="item in recipe.ingredients" :key="item.key">
+        <li><span x-text="ingredientName(item)"></span><small x-text="ingredientWeight(item)"></small></li>
+      </template>
+    </ul>
+    <button class="button" type="button" x-ref="editIngredients" :disabled="controlsDisabled" @click="openIngredients">Edit ingredients</button>
+  </section>
+  <div class="form-actions">
+    <button class="button button-primary" type="submit" :disabled="controlsDisabled" x-text="recipeSubmit">Add recipe</button>
+    <button class="text-button" type="button" x-cloak x-show="recipe.id" :disabled="busy" @click="resetRecipe">Cancel</button>
+  </div>
+</form>

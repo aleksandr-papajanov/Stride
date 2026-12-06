@@ -1,38 +1,56 @@
+import { Hono } from 'hono';
 import { headers, HttpError, json, mutationHeader } from './http.mjs';
+import { requireDay, requireId } from './input.mjs';
 
-export function apiRouter(resources) {
-  return async (request, url, db, owner) => {
-    const { pathname, searchParams } = url;
-    const resource = resources.find(({ path }) => pathname === path || pathname.startsWith(path + '/'));
-    if (!resource) return json({ error: 'Раздел не найден.', code: 'missing' }, 404);
+export function createApi() {
+  const api = new Hono();
+  api.notFound((c) => json({
+    error: c.var.db ? 'Entry not found.' : 'Section not found.',
+    code: 'missing',
+  }, 404));
+  api.onError((error, c) => {
+    if (error instanceof HttpError) return json({ error: error.message, code: error.code }, error.status);
+    console.error('API request failed', { method: c.req.method, errorType: error.name });
+    return json({ error: 'The service is temporarily unavailable. Try again.', code: 'unavailable' }, 503);
+  });
+  return api;
+}
 
-    const { method } = request;
-    const suffix = pathname.slice(resource.path.length);
-    try {
-      const service = resource.open(db, owner);
-      const routes = resource.routes[suffix] ?? resource.routes['/:id'];
-      if (!routes) return json({ error: 'Маршрут не найден.', code: 'missing' }, 404);
-      if (!Object.hasOwn(routes, method)) {
-        return Response.json({ error: 'Метод недоступен.', code: 'method' }, {
-          status: 405,
-          headers: { ...headers, Allow: Object.keys(routes).join(', ') },
-        });
-      }
-      if (method !== 'GET' && request.headers.get(mutationHeader) !== '1') {
-        return json({ error: 'Недопустимый запрос.', code: 'forbidden' }, 403);
-      }
+export function featureApi(path) {
+  return new Hono().basePath(path).use('*', async (c, next) => {
+    if (!c.var.db) c.set('db', c.env.openDb());
+    await next();
+  });
+}
 
-      const result = await routes[method]({
-        service,
-        query: searchParams,
-        id: suffix.slice(1),
-        body: () => request.json().catch(() => null),
+export function allowMethods(...methods) {
+  return async (c, next) => {
+    const { method } = c.req.raw;
+    if (!methods.includes(method)) {
+      return Response.json({ error: 'Method not allowed.', code: 'method' }, {
+        status: 405,
+        headers: { ...headers, Allow: methods.join(', ') },
       });
-      return result instanceof Response ? result : json(result);
-    } catch (error) {
-      if (error instanceof HttpError) return json({ error: error.message, code: error.code }, error.status);
-      console.error('API request failed', { method, path: resource.path, errorType: error?.name ?? 'UnknownError' });
-      return json({ error: 'Сервис временно недоступен. Попробуй ещё раз.', code: 'unavailable' }, 503);
     }
+    if (method !== 'GET' && c.req.header(mutationHeader) !== '1') {
+      return json({ error: 'Invalid request.', code: 'forbidden' }, 403);
+    }
+    await next();
   };
+}
+
+export function readJson(c) {
+  return c.req.json().catch(() => null);
+}
+
+export function readId(c) {
+  const id = c.req.param('id');
+  requireId(id);
+  return id;
+}
+
+export function readDay(c) {
+  const day = c.req.query('day');
+  if (day !== undefined) requireDay(day);
+  return day;
 }
