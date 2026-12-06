@@ -42,18 +42,34 @@ function readPdf(value) {
   return value;
 }
 
+function readActive(active) {
+  if (typeof active !== 'boolean') throw invalid('Choose whether the profile is active.');
+  return active;
+}
+
+const profileFields = {
+  name: (value) => readName(value, profileLimits.name),
+  description: (value) => readName(value, profileLimits.description),
+  locations: (value) => readText(value, 'Locations', profileLimits.locations),
+  instructions: (value) => readText(value, 'Search instructions', profileLimits.instructions),
+  cv_text: (value) => readText(value, 'CV text', profileLimits.cv_text),
+  cv_pdf: readPdf,
+  active: readActive,
+};
+
 export function readProfile(input) {
   const { name, description, locations = '', instructions = '', cv_text = '', cv_pdf, active } = input ?? {};
-  if (typeof active !== 'boolean') throw invalid('Choose whether the profile is active.');
-  return {
-    name: readName(name, profileLimits.name),
-    description: readName(description, profileLimits.description),
-    locations: readText(locations, 'Locations', profileLimits.locations),
-    instructions: readText(instructions, 'Search instructions', profileLimits.instructions),
-    cv_text: readText(cv_text, 'CV text', profileLimits.cv_text),
-    cv_pdf: readPdf(cv_pdf),
-    active,
-  };
+  const fields = { name, description, locations, instructions, cv_text, cv_pdf, active };
+  return Object.fromEntries(Object.entries(fields).map(([field, value]) => [field, profileFields[field](value)]));
+}
+
+export function readProfileChanges(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid('Provide profile changes.');
+  const fields = Object.entries(input);
+  if (!fields.length || fields.some(([field]) => !Object.hasOwn(profileFields, field))) {
+    throw invalid('Provide at least one valid profile field to update.');
+  }
+  return Object.fromEntries(fields.map(([field, value]) => [field, profileFields[field](value)]));
 }
 
 function readUrl(value) {

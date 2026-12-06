@@ -16,6 +16,9 @@
 | --- | --- |
 | `jobs_list_profiles` | Названия, идентификаторы и активность профилей |
 | `jobs_get_profile` | Критерии, инструкции и текст CV одного профиля по `profile_id` |
+| `jobs_add_profile` | Создаёт профиль. Обязательны `name` и `description`. По умолчанию профиль активен |
+| `jobs_update_profile` | Обновляет только переданные поля профиля. `active: false` приостанавливает поиск |
+| `jobs_delete_profile` | Удаляет профиль из поиска и очищает критерии и CV. Ранее найденные вакансии и их статусы сохраняются |
 | `jobs_list_vacancies` | История по 25 записей, включая удалённые, с необязательными `from`, `profile_id`, `status` и `page` |
 | `jobs_add_vacancies` | До 20 вакансий за вызов. Ответ содержит `added`, `skipped` и идентификаторы добавленных записей |
 
@@ -27,6 +30,8 @@
 | --- | --- |
 | `GET /profiles`, `POST /profiles` | Список и создание профиля |
 | `GET /profiles/{id}`, `PUT /profiles/{id}` | Чтение и сохранение профиля. Поле `cv_pdf` принимает base64 PDF, `null` удаляет файл, пропуск сохраняет его |
+| `PATCH /profiles/{id}` | Частично обновляет профиль. Нужен хотя бы один изменяемый параметр |
+| `DELETE /profiles/{id}` | Удаляет профиль и его CV. Название и связь сохраняются в истории вакансий. Повтор безопасен |
 | `GET /profiles/{id}/cv` | Скачать PDF текущего владельца |
 | `GET /vacancies` | Список `{ entries, page, has_more }`. Поддерживает `q`, `profile_id`, `status`, `from`, `sort`, `page` и `removed=1` для истории |
 | `POST /vacancies` | Запись массива `entries` одним D1 batch. Для каждой вакансии нужны активный `profile_id`, `title`, `employer`, `location`, `source_url` и `notes` |

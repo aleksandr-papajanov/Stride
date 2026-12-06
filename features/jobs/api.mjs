@@ -1,17 +1,25 @@
 import { allowMethods, featureApi, readId, readJson } from '../../platform/api.mjs';
 import { headers, json } from '../../platform/http.mjs';
 import { requireRecord } from '../../platform/input.mjs';
-import { jobsApiPath, readProfile, readStatus, readVacancies, readVacancyQuery } from './contract.mjs';
+import { jobsApiPath, readProfile, readProfileChanges, readStatus, readVacancies, readVacancyQuery } from './contract.mjs';
 
 export const jobsApi = featureApi(jobsApiPath)
   .all('/profiles', allowMethods('GET', 'POST'))
   .get('/profiles', async (c) => json(await c.var.db.jobs.profiles()))
   .post('/profiles', async (c) => json(await c.var.db.jobs.saveProfile(null, readProfile(await readJson(c))), 201))
-  .all('/profiles/:id', allowMethods('GET', 'PUT'))
+  .all('/profiles/:id', allowMethods('GET', 'PUT', 'PATCH', 'DELETE'))
   .get('/profiles/:id', async (c) => json(requireRecord(await c.var.db.jobs.profile(readId(c)))))
   .put('/profiles/:id', async (c) => {
     const profile = readProfile(await readJson(c));
     return json(requireRecord(await c.var.db.jobs.saveProfile(readId(c), profile)));
+  })
+  .patch('/profiles/:id', async (c) => {
+    const changes = readProfileChanges(await readJson(c));
+    return json(requireRecord(await c.var.db.jobs.patchProfile(readId(c), changes)));
+  })
+  .delete('/profiles/:id', async (c) => {
+    const profile = requireRecord(await c.var.db.jobs.removeProfile(readId(c)));
+    return json({ id: profile.id, removed: true });
   })
   .all('/profiles/:id/cv', allowMethods('GET'))
   .get('/profiles/:id/cv', async (c) => {

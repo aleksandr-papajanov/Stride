@@ -505,6 +505,9 @@ test('job search shares profiles and deduplicated vacancy history between MCP an
   const profile = profiles + '/' + id;
   const { tools } = await app.rpc('tools/list');
   assert.ok(tools.find(({ name }) => name === 'jobs_add_vacancies').inputSchema.required.includes('task_id'));
+  for (const name of ['jobs_add_profile', 'jobs_update_profile', 'jobs_delete_profile']) {
+    assert.ok(tools.find((tool) => tool.name === name).inputSchema.required.includes('task_id'));
+  }
   const call = (name, args, owner) => app.rpc('tools/call', toolArgs(name, args), owner);
   const success = async (name, args, owner) => {
     const result = await call(name, args, owner);
@@ -517,6 +520,15 @@ test('job search shares profiles and deduplicated vacancy history between MCP an
   assert.equal((await call('jobs_get_profile', { profile_id: id }, 'other')).isError, true);
   assert.equal((await app.api(profile + '/cv', { owner: 'other' })).status, 404);
   assert.equal(await (await app.fetch(profile + '/cv')).text(), atob(cv));
+  const updatedProfile = await success('jobs_update_profile', { profile_id: id, locations: 'Göteborg or remote' });
+  assert.equal(updatedProfile.locations, 'Göteborg or remote');
+  assert.equal(updatedProfile.cv_text, input.cv_text);
+  assert.equal(updatedProfile.has_pdf, true);
+  assert.equal((await call('jobs_update_profile', { profile_id: id, active: false }, 'other')).isError, true);
+  assert.equal((await call('jobs_update_profile', { profile_id: id })).isError, true);
+  const extra = await success('jobs_add_profile', { name: 'Assembly', description: 'Entry-level assembly work' });
+  assert.equal(extra.active, true);
+  assert.equal((await app.api(profiles + '/' + extra.id)).data.name, extra.name);
 
   const entry = {
     profile_id: id, title: 'IT technician', employer: 'Test employer', location: 'Göteborg',
@@ -551,4 +563,11 @@ test('job search shares profiles and deduplicated vacancy history between MCP an
   assert.equal((await call('jobs_add_vacancies', args)).isError, true);
   assert.equal((await app.api(profile, { method: 'PUT', body: { ...edit, cv_pdf: null } })).data.has_pdf, false);
   assert.equal((await app.api(profile + '/cv')).status, 404);
+  assert.equal((await call('jobs_delete_profile', { profile_id: id }, 'other')).isError, true);
+  assert.deepEqual(await success('jobs_delete_profile', { profile_id: id }), { id, removed: true });
+  assert.deepEqual(await success('jobs_delete_profile', { profile_id: id }), { id, removed: true });
+  assert.deepEqual(await success('jobs_list_profiles', {}), [{ id: extra.id, name: extra.name, active: true }]);
+  assert.equal((await app.api(profile)).status, 404);
+  assert.equal((await call('jobs_update_profile', { profile_id: id, active: true })).isError, true);
+  assert.equal((await success('jobs_list_vacancies', { profile_id: id })).entries[0].profile_name, input.name);
 });

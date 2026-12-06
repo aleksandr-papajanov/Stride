@@ -1,13 +1,27 @@
 import { uuidPattern } from '../../platform/input.mjs';
 import { apiTool } from '../../platform/mcp/api-tool.mjs';
 import { daySchema, objectSchema } from '../../platform/mcp/schema.mjs';
-import { jobsApiPath, vacancyBatchLimit, vacancyLimits, vacancyStatuses } from './contract.mjs';
+import { jobsApiPath, profileLimits, vacancyBatchLimit, vacancyLimits, vacancyStatuses } from './contract.mjs';
 
 const readOnly = { readOnlyHint: true };
 const profile_id = { type: 'string', pattern: uuidPattern };
 const fields = (properties, required) => ({ ...objectSchema(properties), required });
 const text = (maxLength) => ({ type: 'string', minLength: 1, maxLength });
 const link = { ...text(vacancyLimits.url), format: 'uri' };
+const profilePath = (id) => '/profiles/' + encodeURIComponent(id);
+const profileProperties = {
+  name: { ...text(profileLimits.name), description: 'Short name for this job-search direction.' },
+  description: { ...text(profileLimits.description), description: 'Roles, seniority and criteria for good matches.' },
+  locations: { type: 'string', maxLength: profileLimits.locations, description: 'Search area, commute and remote preferences.' },
+  instructions: { type: 'string', maxLength: profileLimits.instructions, description: 'Requirements, preferences, exclusions and preferred sources.' },
+  cv_text: { type: 'string', maxLength: profileLimits.cv_text, description: 'CV text the user provided or asked you to draft. Use an empty string to clear it.' },
+  active: { type: 'boolean', description: 'Whether the agent should use the profile in searches. New profiles are active by default.' },
+};
+
+function profileInput(input) {
+  return Object.fromEntries(Object.keys(profileProperties).filter((key) => Object.hasOwn(input, key))
+    .map((key) => [key, input[key]]));
+}
 
 const vacancy = fields({
   profile_id,
@@ -31,7 +45,25 @@ export const jobsTools = [
     name: 'jobs_get_profile', title: 'Read job search profile',
     description: 'Returns role criteria, locations, user instructions and CV text when provided. The PDF attachment is available on Stride.',
     annotations: readOnly, inputSchema: objectSchema({ profile_id }),
-  }, (request, input) => request('/profiles/' + encodeURIComponent(input.profile_id))),
+  }, (request, input) => request(profilePath(input.profile_id))),
+  apiTool(jobsApiPath, {
+    name: 'jobs_add_profile', title: 'Create a job search profile',
+    description: 'Creates a profile for one job-search direction. Use only facts grounded in the user’s instructions or materials. List existing profiles before creating to avoid duplicates.',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    inputSchema: fields(profileProperties, ['name', 'description']),
+  }, (request, input) => request('/profiles', 'POST', { active: true, ...profileInput(input) })),
+  apiTool(jobsApiPath, {
+    name: 'jobs_update_profile', title: 'Update a job search profile',
+    description: 'Changes only the supplied fields for profile_id. Set active to false to pause searches. The PDF attachment remains unchanged.',
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    inputSchema: fields({ profile_id, ...profileProperties }, ['profile_id']),
+  }, (request, input) => request(profilePath(input.profile_id), 'PATCH', profileInput(input))),
+  apiTool(jobsApiPath, {
+    name: 'jobs_delete_profile', title: 'Delete a job search profile',
+    description: 'Removes the profile from search and deletes its criteria and CV. Keeps previously saved vacancies and their statuses. Use only when the user asks to delete the profile.',
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    inputSchema: objectSchema({ profile_id }),
+  }, (request, input) => request(profilePath(input.profile_id), 'DELETE')),
   apiTool(jobsApiPath, {
     name: 'jobs_list_vacancies', title: 'Read saved vacancy history',
     description: 'Lists 25 previously found vacancies per page, including removed vacancies for deduplication. Use has_more to fetch the next page.',

@@ -17,11 +17,12 @@ export function jobRepository(db, owner) {
   return {
     async profiles() {
       const { results } = await statement(`SELECT id, name, active FROM job_profiles
-        WHERE owner = ? ORDER BY active DESC, name COLLATE NOCASE, id`, owner).all();
+        WHERE owner = ? AND deleted_at IS NULL ORDER BY active DESC, name COLLATE NOCASE, id`, owner).all();
       return results.map((row) => ({ ...row, active: Boolean(row.active) }));
     },
     async profile(id) {
-      return profileRow(await statement(`SELECT ${profileColumns} FROM job_profiles WHERE owner = ? AND id = ?`, owner, id).first());
+      return profileRow(await statement(`SELECT ${profileColumns} FROM job_profiles
+        WHERE owner = ? AND id = ? AND deleted_at IS NULL`, owner, id).first());
     },
     async saveProfile(id, profile) {
       const { name, description, locations, instructions, cv_text, cv_pdf, active } = profile;
@@ -33,11 +34,22 @@ export function jobRepository(db, owner) {
       }
       return profileRow(await statement(`UPDATE job_profiles SET name = ?, description = ?, locations = ?, instructions = ?,
         cv_text = ?, active = ?, cv_pdf = CASE WHEN ? THEN cv_pdf ELSE ? END
-        WHERE owner = ? AND id = ? RETURNING ${profileColumns}`,
+        WHERE owner = ? AND id = ? AND deleted_at IS NULL RETURNING ${profileColumns}`,
       ...fields.slice(0, -1), Number(cv_pdf === undefined), fields.at(-1), owner, id).first());
     },
+    async patchProfile(id, changes) {
+      const fields = Object.keys(changes);
+      const values = fields.map((field) => field === 'active' ? Number(changes.active) : changes[field]);
+      return profileRow(await statement(`UPDATE job_profiles SET ${fields.map((field) => field + ' = ?').join(', ')}
+        WHERE owner = ? AND id = ? AND deleted_at IS NULL RETURNING ${profileColumns}`, ...values, owner, id).first());
+    },
+    removeProfile(id) {
+      return statement(`UPDATE job_profiles SET deleted_at = coalesce(deleted_at, ?), active = 0,
+        description = '', locations = '', instructions = '', cv_text = '', cv_pdf = NULL
+        WHERE owner = ? AND id = ? RETURNING id`, new Date().toISOString(), owner, id).first();
+    },
     async pdf(id) {
-      const row = await statement('SELECT cv_pdf FROM job_profiles WHERE owner = ? AND id = ?', owner, id).first();
+      const row = await statement('SELECT cv_pdf FROM job_profiles WHERE owner = ? AND id = ? AND deleted_at IS NULL', owner, id).first();
       return row?.cv_pdf;
     },
     async vacancies(query) {
