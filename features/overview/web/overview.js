@@ -6,10 +6,8 @@ import { statusLabels } from '../../workouts/contract.mjs';
 import { overviewSummaryPath } from '../contract.mjs';
 
 const requestSummary = jsonClient({ path: overviewSummaryPath });
-const requestJournal = jsonClient({ path: overviewSummaryPath + '/journal' });
 const fullDate = new Intl.DateTimeFormat('en', { dateStyle: 'full' });
 const shortDate = new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric' });
-const timestamp = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
 const monthFormat = new Intl.DateTimeFormat('en', { month: 'long' });
 
 function countLabel(count, singular, plural = singular + 's') {
@@ -89,54 +87,5 @@ Alpine.data('dailyOverview', () => ({
   get undatedApplicationsLabel() {
     const count = this.summary?.jobs.undated_applications ?? 0;
     return count ? countLabel(count, 'application without a date', 'applications without a date') + ' excluded from the monthly total.' : '';
-  },
-}));
-
-Alpine.data('agentJournal', () => ({
-  entries: [],
-  page: 1,
-  hasNext: false,
-  busy: false,
-  loaded: false,
-  message: '',
-
-  init() {
-    this.load(1);
-  },
-
-  get empty() {
-    return this.loaded && !this.entries.length;
-  },
-
-  get showPagination() {
-    return this.page > 1 || this.hasNext;
-  },
-
-  get pageLabel() {
-    return 'Page ' + this.page;
-  },
-
-  async load(page) {
-    if (this.busy || page < 1) return;
-    this.busy = true;
-    this.message = 'Loading journal…';
-    try {
-      const { entries, has_next } = await requestJournal('?' + new URLSearchParams({ page }));
-      this.entries = entries.map((entry) => {
-        const date = new Date((entry.finished_at ?? entry.started_at) * 1000);
-        return {
-          id: entry.id, text: entry.summary ?? entry.title, pending: entry.finished_at === null,
-          label: timestamp.format(date), timestamp: date.toISOString(),
-        };
-      });
-      this.page = page;
-      this.hasNext = has_next;
-      this.loaded = true;
-      this.message = '';
-    } catch (error) {
-      this.message = error.message;
-    } finally {
-      this.busy = false;
-    }
   },
 }));

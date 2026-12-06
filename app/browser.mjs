@@ -1,6 +1,7 @@
 import Alpine from '@alpinejs/csp';
 import '../platform/web/date-view.js';
 import '../features/overview/web/overview.js';
+import '../features/journal/web/journal.js';
 import '../features/nutrition/web/meal-editor.js';
 import '../features/nutrition/web/diary.js';
 import '../features/nutrition/web/settings.js';

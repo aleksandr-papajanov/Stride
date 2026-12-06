@@ -1,4 +1,4 @@
-export const journalPageSize = 8;
+import { journalPageSize } from './contract.mjs';
 
 export function journalRepository(db, owner) {
   return {
@@ -24,13 +24,19 @@ export function journalRepository(db, owner) {
         RETURNING id AS task_id, summary, finished_at
       `).bind(summary, owner, id, summary).first();
     },
-    async list(page) {
+    async list({ page, sort, search, status, fromTimestamp, untilTimestamp }) {
+      const direction = sort === 'oldest' ? 'ASC' : 'DESC';
+      const searchFilter = search ? 'AND rowid IN (SELECT rowid FROM agent_tasks_search WHERE agent_tasks_search MATCH ?)' : '';
       const { results } = await db.prepare(`
         SELECT id, title, summary, started_at, finished_at
         FROM agent_tasks WHERE owner_id = ? AND call_count > 0
-        ORDER BY started_at DESC, id DESC
+          AND (? = '' OR (finished_at IS NULL) = (? = 'in_progress'))
+          AND (? IS NULL OR started_at >= ?) AND (? IS NULL OR started_at < ?)
+          ${searchFilter}
+        ORDER BY started_at ${direction}, id ${direction}
         LIMIT ? OFFSET ?
-      `).bind(owner, journalPageSize + 1, (page - 1) * journalPageSize).all();
+      `).bind(owner, status, status, fromTimestamp, fromTimestamp, untilTimestamp, untilTimestamp,
+      ...(search ? [search] : []), journalPageSize + 1, (page - 1) * journalPageSize).all();
       return { entries: results.slice(0, journalPageSize), page, has_next: results.length > journalPageSize };
     },
   };

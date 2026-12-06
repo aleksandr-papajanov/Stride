@@ -1,7 +1,7 @@
 <main x-data="jobVacancies">
   <h1>Found vacancies</h1>
   <section class="diary-list" aria-label="Vacancies">
-    <form class="form-controls job-filters" @submit.prevent="applyFilters">
+    <form class="form-controls filter-grid job-filters" @submit.prevent="applyFilters">
       <label>Search <input type="search" x-model="query.q" maxlength="120" placeholder="Job or employer"></label>
       <label>Profile
         <select x-model="query.profile_id" @change="applyFilters">

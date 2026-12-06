@@ -85,6 +85,13 @@
       "when": 1796570520001,
       "tag": "0011_job_application_dates",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796570520002,
+      "tag": "0012_agent_journal_search",
+      "breakpoints": true
     }
   ]
 }

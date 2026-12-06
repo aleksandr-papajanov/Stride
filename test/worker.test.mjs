@@ -127,6 +127,43 @@ test('MCP requires an owner-scoped journal task and keeps one report for its cal
   assert.equal((await app.api(path, { method: 'POST' })).status, 405);
 });
 
+test('journal search combines keywords, status, Stockholm date boundaries and stable sorting for the current owner', async (t) => {
+  const app = openWorker(t);
+  const call = (name, args, owner) => app.rawRpc('tools/call', toolArgs(name, args), owner);
+  async function addTask(title, started, summary, owner = 'test-owner') {
+    const result = await call('journal_start_task', { title }, owner);
+    const { task_id } = JSON.parse(result.content[0].text);
+    await call('nutrition_list_products', { task_id }, owner);
+    app.sqlite.prepare('UPDATE agent_tasks SET started_at = unixepoch(?) WHERE id = ?').run(started, task_id);
+    if (summary) await call('journal_finish_task', { task_id, summary }, owner);
+    return task_id;
+  }
+  const first = await addTask('Вакансии в Malmö', '2026-03-28T23:00:00Z', 'Нашёл вакансию разработчика.');
+  const pending = await addTask('ВАКАНСИИ: технические позиции', '2026-03-29T20:00:00Z');
+  await addTask('Вакансии до начала дня', '2026-03-28T22:59:59Z', 'Сохранено.');
+  await addTask('Вакансии после конца дня', '2026-03-29T22:00:00Z', 'Сохранено.');
+  await addTask('Вакансии другого владельца', '2026-03-29T10:00:00Z', 'Сохранено.', 'other');
+  const filters = { q: 'ваКАнс', from: '2026-03-29', to: '2026-03-29', sort: 'oldest' };
+  const result = await call('journal_list_tasks', filters);
+  assert.equal(result.isError, false, result.content[0].text);
+  const found = JSON.parse(result.content[0].text);
+  assert.deepEqual(found.entries.map(({ id }) => id), [first, pending]);
+  const path = '/api/overview/journal?';
+  assert.deepEqual((await app.api(path + new URLSearchParams(filters))).data, found);
+  const completed = await call('journal_list_tasks', { ...filters, q: 'MALMO разработ', status: 'completed' });
+  assert.deepEqual(JSON.parse(completed.content[0].text).entries.map(({ id }) => id), [first]);
+  const unfinished = await call('journal_list_tasks', { ...filters, status: 'in_progress' });
+  assert.deepEqual(JSON.parse(unfinished.content[0].text).entries.map(({ id }) => id), [pending]);
+  const newest = await call('journal_list_tasks', { ...filters, sort: 'recent' });
+  assert.deepEqual(JSON.parse(newest.content[0].text).entries.map(({ id }) => id), [pending, first]);
+  assert.equal((await app.api(path + 'from=2026-03-30&to=2026-03-29')).status, 400);
+  assert.equal((await app.api(path + 'sort=invalid')).status, 400);
+  assert.equal((await app.api(path, { owner: '' })).status, 401);
+  assert.equal(app.sqlite.prepare('SELECT count(*) AS total FROM agent_tasks').get().total, 5);
+  const { tools } = await app.rawRpc('tools/list');
+  assert.deepEqual(tools.find(({ name }) => name === 'journal_list_tasks').inputSchema.required, []);
+});
+
 test('MCP catalog units convert to grams and saved portions keep their original conversion', async (t) => {
   const app = openWorker(t);
   const tool = async (name, args) => {

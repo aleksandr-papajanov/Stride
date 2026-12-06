@@ -60,6 +60,11 @@
 
 /* Controls */
 .form-actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  align-items: end;
+}
 form, .editor-form { display: grid; gap: var(--space-4); }
 
 .button, .text-button {

@@ -1,7 +1,4 @@
 .job-filters {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
-  align-items: end;
   margin-bottom: var(--space-4);
 }
 

@@ -1,7 +1,9 @@
 import { HttpError } from '../../platform/http.mjs';
 import { invalid, readName, uuidPattern } from '../../platform/input.mjs';
+import { apiTool } from '../../platform/mcp/api-tool.mjs';
 import { toolResult } from '../../platform/mcp/result.mjs';
-import { objectSchema } from '../../platform/mcp/schema.mjs';
+import { daySchema, objectSchema } from '../../platform/mcp/schema.mjs';
+import { journalApiPath, journalQueryLimit, journalSorts, journalStatuses } from './contract.mjs';
 
 const taskId = { type: 'string', pattern: uuidPattern, description: 'The task_id returned by journal_start_task for this user request.' };
 const taskIdFormat = new RegExp(uuidPattern);
@@ -10,7 +12,8 @@ const summaryLimit = 300;
 
 export const journalInstructions = 'For every user task that uses Stride, call journal_start_task once. Pass its task_id to all Stride data tools for that task. ' +
   'After the last call, call journal_finish_task with one short sentence reporting what actually happened, including anything that could not be completed. ' +
-  'Use the user’s language. Reuse the same task_id across lookups, writes, and retries for that request.';
+  'Use the user’s language. Reuse the same task_id across lookups, writes, and retries for that request. ' +
+  'A request that only reads the journal with journal_list_tasks does not need a task_id or a journal entry.';
 
 function readTaskId(id) {
   if (typeof id !== 'string' || !taskIdFormat.test(id)) {
@@ -24,6 +27,25 @@ function taskUnavailable() {
 }
 
 export const journalTools = [
+  apiTool(journalApiPath, {
+    name: 'journal_list_tasks',
+    title: 'Search the agent journal',
+    description: 'Lists your journal entries, eight per page. Search matches word prefixes in task titles and summaries. Date filters are inclusive and use task start dates in Europe/Stockholm. This read does not create a journal entry.',
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    inputSchema: { ...objectSchema({
+      q: { type: 'string', maxLength: journalQueryLimit },
+      status: { type: 'string', enum: Object.keys(journalStatuses) },
+      sort: { type: 'string', enum: Object.keys(journalSorts) },
+      from: daySchema, to: daySchema,
+      page: { type: 'integer', minimum: 1 },
+    }), required: [] },
+  }, (request, input) => {
+    const query = new URLSearchParams();
+    for (const key of ['q', 'status', 'sort', 'from', 'to', 'page']) {
+      if (input[key] !== undefined) query.set(key, input[key]);
+    }
+    return request('?' + query);
+  }),
   {
     name: 'journal_start_task',
     title: 'Start a journal task',
