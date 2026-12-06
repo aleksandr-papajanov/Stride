@@ -31,7 +31,6 @@ Alpine.data('dailyOverview', () => ({
     const selected = new URLSearchParams(location.search).get('day');
     const day = parseCalendarDay(selected) ? selected : dateKey(new Date());
     this.dateLabel = fullDate.format(dateObject(day));
-    this.message = 'Loading overview…';
     try {
       this.summary = await requestSummary('?' + new URLSearchParams({ day }));
       this.message = '';
@@ -42,22 +41,25 @@ Alpine.data('dailyOverview', () => ({
   },
 
   get calories() {
-    return formatNumber(this.summary?.nutrition.calories ?? 0);
+    return this.summary ? formatNumber(this.summary.nutrition.calories) : '—';
   },
 
-  get macros() {
-    const values = this.summary?.nutrition;
-    return [
-      ['Protein', values?.protein_g], ['Fat', values?.fat_g], ['Carbs', values?.carbs_g],
-    ].map(([name, value]) => ({ name, value: formatNumber(value ?? 0) + ' g' }));
+  macro(key) {
+    return this.summary ? formatNumber(this.summary.nutrition[key]) + ' g' : '—';
   },
+
+  get protein() { return this.macro('protein_g'); },
+  get fat() { return this.macro('fat_g'); },
+  get carbs() { return this.macro('carbs_g'); },
 
   get mealCount() {
+    if (!this.summary) return '—';
     const count = this.summary?.nutrition.count ?? 0;
     return count ? countLabel(count, 'entry', 'entries') : 'No meals logged';
   },
 
   get workoutStatus() {
+    if (!this.summary) return '—';
     return statusLabels[this.summary?.workout?.status] ?? 'No workout for this day';
   },
 

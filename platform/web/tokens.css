@@ -70,6 +70,7 @@
   --content-width: 70rem;
   --page-gutter: clamp(var(--space-4), 4vw, var(--space-8));
   --section-gap: clamp(var(--space-4), 3vw, var(--space-8));
+  --heading-gap: clamp(var(--space-3), 2.4vw, var(--section-gap));
   --panel-padding: clamp(var(--space-5), 3.2vw, var(--space-8));
   --touch-size: 2.875rem;
   --action-size: 3.25rem;

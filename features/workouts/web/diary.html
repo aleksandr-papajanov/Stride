@@ -1,81 +1,83 @@
 <main class="workout-page" x-data="dateView" data-api="{{api}}" data-week-kind="{{kind}}">
   <h1>Workouts</h1>
-  {{calendar}}
-  <div class="load-feedback">
-    <p class="page-status" role="status" x-text="message"></p>
-    <button class="text-button" type="button" x-cloak x-show="showRetry" @click="load">Retry</button>
-  </div>
-  <div class="load-slot workout-load-slot" data-loading="true" :data-loading="!loaded && !showRetry" :aria-busy="busy">
-    <section class="workout-day" x-data="workoutDiary" x-cloak x-show="loaded" aria-labelledby="workout-day-title">
-      <div class="page-heading">
-        <div><h2 id="workout-day-title" x-text="dayLabel"></h2><p x-text="statusLabel"></p></div>
-        <div class="form-actions">
-          <a class="button" :href="editHref('plan')" x-text="planAction"></a>
-          <a class="button" :href="editHref('result')" x-text="resultAction"></a>
+  <div class="section-stack">
+    {{calendar}}
+    <div class="load-feedback">
+      <p class="page-status" role="status" x-text="message"></p>
+      <button class="text-button" type="button" x-cloak x-show="showRetry" @click="load">Retry</button>
+    </div>
+    <div class="load-slot workout-load-slot" data-loading="true" :data-loading="!loaded && !showRetry" :aria-busy="busy">
+      <section class="workout-day" x-data="workoutDiary" x-cloak x-show="loaded" aria-labelledby="workout-day-title">
+        <div class="page-heading">
+          <div><h2 id="workout-day-title" x-text="dayLabel"></h2><p x-text="statusLabel"></p></div>
+          <div class="form-actions">
+            <a class="button" :href="editHref('plan')" x-text="planAction"></a>
+            <a class="button" :href="editHref('result')" x-text="resultAction"></a>
+          </div>
         </div>
-      </div>
-      <div class="workout-timing" x-show="planMeta || resultMeta">
-        <span x-show="planMeta" x-text="planMeta"></span><span x-show="resultMeta" x-text="resultMeta"></span>
-      </div>
-      <p x-show="planNotes" x-text="planNotes"></p>
-      <p x-show="resultNotes" x-text="resultNotes"></p>
-      <section class="chart-panel workout-log" x-show="exerciseRows.length" aria-labelledby="workout-log-title">
-        <h3 id="workout-log-title">Exercises</h3>
-        <div class="workout-exercise-list">
-          <template x-for="row in exerciseRows" :key="row.id">
-            <article class="workout-exercise" :aria-label="row.name">
-              <header class="workout-exercise-heading">
-                <div>
-                  <h4 x-text="row.name"></h4>
-                  <span class="workout-outcome" :data-outcome="row.outcome" x-text="row.label"></span>
-                </div>
-                <div class="form-actions">
-                  <button class="button" type="button" x-show="row.canMark" :disabled="busy" :aria-label="row.doneLabel" @click="mark(row, 'completed')">
-                    <span class="workout-icon" aria-hidden="true">check</span><span>Done</span>
-                  </button>
-                  <button class="text-button" type="button" x-show="row.canMark" :disabled="busy" :aria-label="row.skipLabel" @click="mark(row, 'skipped')">Skip</button>
-                  <a class="text-button" :href="row.href" :aria-label="row.editLabel"><span class="workout-icon" aria-hidden="true">edit</span><span>Edit actual</span></a>
-                </div>
-              </header>
-              <table class="workout-set-table" x-show="row.sets.length" :aria-label="row.name">
-                <colgroup><col class="workout-set-index"></colgroup>
-                <colgroup :span="row.plannedFields.length"></colgroup><colgroup :span="row.actualFields.length"></colgroup>
-                <thead>
-                  <tr>
-                    <th scope="col" rowspan="2" class="workout-set-number"><span class="workout-icon" aria-hidden="true">format_list_numbered</span> Set</th>
-                    <th scope="colgroup" :colspan="row.plannedFields.length">Planned</th>
-                    <th scope="colgroup" :colspan="row.actualFields.length">Actual</th>
-                  </tr>
-                  <tr>
-                    <template x-for="metric in row.plannedFields" :key="metric.key">
-                      <th scope="col" x-text="metric.header"></th>
-                    </template>
-                    <template x-for="metric in row.actualFields" :key="metric.key">
-                      <th scope="col" x-text="metric.header"></th>
-                    </template>
-                  </tr>
-                </thead>
-                <tbody>
-                  <template x-for="set in row.sets" :key="set.number">
+        <div class="workout-timing" x-show="planMeta || resultMeta">
+          <span x-show="planMeta" x-text="planMeta"></span><span x-show="resultMeta" x-text="resultMeta"></span>
+        </div>
+        <p x-show="planNotes" x-text="planNotes"></p>
+        <p x-show="resultNotes" x-text="resultNotes"></p>
+        <section class="chart-panel workout-log" x-show="exerciseRows.length" aria-labelledby="workout-log-title">
+          <h3 id="workout-log-title">Exercises</h3>
+          <div class="workout-exercise-list">
+            <template x-for="row in exerciseRows" :key="row.id">
+              <article class="workout-exercise" :aria-label="row.name">
+                <header class="workout-exercise-heading">
+                  <div>
+                    <h4 x-text="row.name"></h4>
+                    <span class="workout-outcome" :data-outcome="row.outcome" x-text="row.label"></span>
+                  </div>
+                  <div class="form-actions">
+                    <button class="button" type="button" x-show="row.canMark" :disabled="busy" :aria-label="row.doneLabel" @click="mark(row, 'completed')">
+                      <span class="workout-icon" aria-hidden="true">check</span><span>Done</span>
+                    </button>
+                    <button class="text-button" type="button" x-show="row.canMark" :disabled="busy" :aria-label="row.skipLabel" @click="mark(row, 'skipped')">Skip</button>
+                    <a class="text-button" :href="row.href" :aria-label="row.editLabel"><span class="workout-icon" aria-hidden="true">edit</span><span>Edit actual</span></a>
+                  </div>
+                </header>
+                <table class="workout-set-table" x-show="row.sets.length" :aria-label="row.name">
+                  <colgroup><col class="workout-set-index"></colgroup>
+                  <colgroup :span="row.plannedFields.length"></colgroup><colgroup :span="row.actualFields.length"></colgroup>
+                  <thead>
                     <tr>
-                      <th scope="row" x-text="set.number"></th>
-                      <template x-for="cell in set.planned" :key="cell.key">
-                        <td><span x-text="cell.value"></span><small class="workout-pace" x-show="cell.pace" x-text="cell.pace"></small></td>
+                      <th scope="col" rowspan="2" class="workout-set-number"><span class="workout-icon" aria-hidden="true">format_list_numbered</span> Set</th>
+                      <th scope="colgroup" :colspan="row.plannedFields.length">Planned</th>
+                      <th scope="colgroup" :colspan="row.actualFields.length">Actual</th>
+                    </tr>
+                    <tr>
+                      <template x-for="metric in row.plannedFields" :key="metric.key">
+                        <th scope="col" x-text="metric.header"></th>
                       </template>
-                      <template x-for="cell in set.actual" :key="cell.key">
-                        <td :class="{ 'workout-changed': cell.changed }"><span x-text="cell.value"></span><small class="workout-pace" x-show="cell.pace" x-text="cell.pace"></small></td>
+                      <template x-for="metric in row.actualFields" :key="metric.key">
+                        <th scope="col" x-text="metric.header"></th>
                       </template>
                     </tr>
-                  </template>
-                </tbody>
-              </table>
-              <p x-show="row.plannedNotes">Plan: <span x-text="row.plannedNotes"></span></p>
-              <p x-show="row.actualNotes">Actual: <span x-text="row.actualNotes"></span></p>
-            </article>
-          </template>
-        </div>
+                  </thead>
+                  <tbody>
+                    <template x-for="set in row.sets" :key="set.number">
+                      <tr>
+                        <th scope="row" x-text="set.number"></th>
+                        <template x-for="cell in set.planned" :key="cell.key">
+                          <td><span x-text="cell.value"></span><small class="workout-pace" x-show="cell.pace" x-text="cell.pace"></small></td>
+                        </template>
+                        <template x-for="cell in set.actual" :key="cell.key">
+                          <td :class="{ 'workout-changed': cell.changed }"><span x-text="cell.value"></span><small class="workout-pace" x-show="cell.pace" x-text="cell.pace"></small></td>
+                        </template>
+                      </tr>
+                    </template>
+                  </tbody>
+                </table>
+                <p x-show="row.plannedNotes">Plan: <span x-text="row.plannedNotes"></span></p>
+                <p x-show="row.actualNotes">Actual: <span x-text="row.actualNotes"></span></p>
+              </article>
+            </template>
+          </div>
+        </section>
+        <button class="text-button workout-delete" type="button" x-show="workout" :disabled="busy" @click="deleteWorkout">Delete workout day</button>
       </section>
-      <button class="text-button workout-delete" type="button" x-show="workout" :disabled="busy" @click="deleteWorkout">Delete workout day</button>
-    </section>
+    </div>
   </div>
 </main>

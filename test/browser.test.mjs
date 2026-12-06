@@ -473,7 +473,7 @@ test('jobs UI edits a profile and reviews vacancies on a narrow screen', { timeo
   assert.equal(await page.getByLabel('CV text for the agent').inputValue(), 'IT support experience');
   const [{ id }] = await (await page.request.get('/api/jobs/profiles')).json();
   const entry = {
-    profile_id: id, title: 'Support technician', employer: 'Test AB', location: 'Stockholm',
+    profile_id: id, title: 'Support technician for Windows and workshop applications', employer: 'Test AB', location: 'Stockholm',
     source_url: 'https://example.test/support', platsbanken_url: 'https://arbetsformedlingen.se/platsbanken/annonser/42',
     notes: 'Help desk experience required', posted_on: '2026-12-01',
   };
@@ -487,6 +487,22 @@ test('jobs UI edits a profile and reviews vacancies on a narrow screen', { timeo
   await page.getByLabel('Sort by').selectOption('title');
   await page.waitForFunction(() => document.querySelector('.job-table tbody tr')?.textContent.includes('Desktop technician'));
   const vacancyLink = page.getByRole('link', { name: entry.title });
+  const vacancyRow = vacancyLink.locator('xpath=ancestor::tr');
+  await page.getByText('Any date', { exact: true }).waitFor();
+  for (const width of [320, 390, 1100]) {
+    await page.setViewportSize({ width, height: 844 });
+    const dateField = page.getByLabel('Added since');
+    assert.ok(await dateField.evaluate((input) => {
+      const field = input.getBoundingClientRect();
+      const label = input.closest('label').getBoundingClientRect();
+      return field.right <= label.right + 1 && field.left >= label.left - 1;
+    }));
+    assert.equal(await vacancyRow.evaluate((row) => getComputedStyle(row).display), width < 400 ? 'grid' : 'table-row');
+    assert.ok(await vacancyRow.evaluate((row) =>
+      row.getBoundingClientRect().right <= row.closest('section').getBoundingClientRect().right));
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   await vacancyLink.hover();
   assert.equal(await vacancyLink.evaluate((link) => getComputedStyle(link).backgroundColor), 'rgba(0, 0, 0, 0)');
   await page.keyboard.press('Tab');
@@ -551,7 +567,7 @@ test('mobile pages reserve their layout before data arrives and expose installat
   });
   assert.ok(goals.ok(), await goals.text());
 
-  async function checkLayout(path, watch, slot, complete) {
+  async function checkLayout(path, watch, pending, complete) {
     let release;
     const gate = new Promise((resolve) => { release = resolve; });
     const pauseApi = async (route) => {
@@ -562,13 +578,13 @@ test('mobile pages reserve their layout before data arrives and expose installat
     try {
       await page.goto(path, { waitUntil: 'domcontentloaded' });
       await page.evaluate(() => document.fonts.ready);
-      await page.locator(slot + '[data-loading=true]').first().waitFor();
+      await page.locator(pending).first().waitFor();
       const tracked = page.locator(watch);
       const before = await tracked.boundingBox();
-      assert.ok(before, 'Content below the loading panel should already be visible.');
+      assert.ok(before, 'The next panel heading should be visible during loading.');
       release();
       await complete().waitFor();
-      await page.locator(slot + ':not([data-loading=true])').first().waitFor();
+      await page.locator(pending).first().waitFor({ state: 'hidden' });
       const after = await tracked.boundingBox();
       assert.ok(after && Math.abs(before.y - after.y) <= 1, path + ' shifted from ' + before.y + ' to ' + after?.y);
     } finally {
@@ -577,7 +593,15 @@ test('mobile pages reserve their layout before data arrives and expose installat
     }
   }
 
-  await checkLayout('/?day=' + day, '.overview-journal h2', '.overview-card-slot', () => page.getByText('No meals logged'));
+  await checkLayout('/?day=' + day, '.overview-grid section:nth-child(2) h2', '[data-pending=true]', () => page.getByText('No meals logged'));
+  for (const heading of ['Daily nutrition', 'Workouts']) {
+    const panel = page.getByRole('region', { name: heading, exact: true }).filter({ visible: true });
+    assert.ok(await panel.evaluate((section) => {
+      const last = [...section.querySelectorAll('dl, p')].filter((node) => node.getClientRects().length).at(-1);
+      return last && section.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom
+        <= parseFloat(getComputedStyle(section).paddingBottom) + 1;
+    }));
+  }
   const emptyJournal = page.getByText('No agent activity yet.');
   await emptyJournal.waitFor();
   assert.ok(await emptyJournal.evaluate((message) => {
@@ -587,5 +611,23 @@ test('mobile pages reserve their layout before data arrives and expose installat
   }), 'The empty journal should release its loading space.');
   assert.equal(await page.locator('link[rel=manifest]').getAttribute('href'), '/manifest.webmanifest');
   assert.equal(await page.locator('link[rel=apple-touch-icon]').getAttribute('href'), '/icons/stride-180.png');
-  await checkLayout('/nutrition?day=' + day, '.diary-list .button', '.nutrition-chart-slot', () => page.getByText('No entries yet.'));
+  await checkLayout('/nutrition?day=' + day, '#daily-nutrition-title', '.nutrition-chart-slot[data-loading=true]', () => page.getByText('No entries yet.'));
+  const calendar = await page.getByRole('region', { name: 'Nutrition calendar' }).boundingBox();
+  const chart = await page.getByRole('region', { name: 'Daily nutrition' }).boundingBox();
+  assert.ok(Math.abs(chart.y - calendar.y - calendar.height - 16) <= 1, 'Calendar and chart should have a single section gap.');
+  for (const [path, title] of [['/nutrition/products', 'Products'], ['/nutrition/recipes', 'Recipes'],
+    ['/nutrition/settings', 'Settings'], ['/workouts/exercises', 'Exercises'], ['/jobs/profiles', 'Search profiles']]) {
+    await page.goto(path);
+    await page.getByRole('heading', { name: title, level: 1 }).waitFor();
+    await page.locator('main :is(.editor-list, .chart-panel)').first().waitFor();
+    assert.ok(await page.evaluate(() => {
+      const main = document.querySelector('main');
+      const heading = main.querySelector('h1');
+      const panel = main.querySelector('.editor-list, .chart-panel');
+      const feedback = main.querySelector('.load-feedback');
+      const gap = panel?.getBoundingClientRect().top - heading.getBoundingClientRect().bottom;
+      return (!feedback || getComputedStyle(feedback).display === 'none') && Math.abs(gap - 12) <= 1
+        && document.documentElement.scrollWidth <= window.innerWidth;
+    }), path + ' should have one gap between heading and panel.');
+  }
 });

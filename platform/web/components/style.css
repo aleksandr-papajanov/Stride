@@ -16,7 +16,7 @@
 
 /* Reserve space during loading. Keep it afterward only where content below depends on it. */
 .load-slot { position: relative; }
-.load-slot[data-loading="true"], .load-slot-stable { min-block-size: var(--slot-size, 9rem); }
+.load-slot[data-loading="true"] { min-block-size: var(--slot-size, 9rem); }
 .load-slot[data-loading="true"]::before {
   content: '';
   position: absolute;
@@ -30,8 +30,18 @@
   background-repeat: no-repeat;
   pointer-events: none;
 }
-.load-feedback { display: flex; align-items: center; gap: var(--space-2); min-block-size: var(--touch-size); }
+.load-feedback { display: none; align-items: center; gap: var(--space-2); }
+.load-feedback:has(.page-status:not(:empty)) { display: flex; margin-block-end: var(--space-3); }
 .load-feedback .page-status { margin: 0; }
+.section-stack { display: grid; gap: var(--section-gap); }
+.section-stack > .load-feedback { margin-block: 0; }
+.skeleton-text[data-pending="true"] {
+  display: inline-block;
+  min-inline-size: 4ch;
+  border-radius: var(--radius-small);
+  color: transparent;
+  background: linear-gradient(var(--color-surface-subtle), var(--color-surface-subtle)) center / 100% .75em no-repeat;
+}
 .page-heading .date-line { min-block-size: 1.5em; }
 .calendar-days { min-block-size: 4.5rem; }
 
@@ -99,7 +109,7 @@ form, .editor-form { display: grid; gap: var(--space-4); }
 .button-danger { background: var(--color-danger); color: var(--color-on-accent); }
 .button-danger:hover { background: var(--color-danger-soft); color: var(--color-danger); }
 
-.form-controls label { display: grid; gap: var(--space-2); }
+.form-controls label { display: grid; grid-template-columns: minmax(0, 1fr); min-inline-size: 0; gap: var(--space-2); }
 .form-controls label, .form-controls legend {
   color: var(--color-secondary);
   font-size: var(--text-label);
@@ -107,8 +117,10 @@ form, .editor-form { display: grid; gap: var(--space-4); }
 }
 
 .form-controls :is(input:not([type=checkbox]), select, textarea) {
-  width: 100%;
-  min-width: 0;
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin: 0;
   min-height: var(--touch-size);
   border: 0;
   border-radius: var(--radius-control);
@@ -134,6 +146,26 @@ form, .editor-form { display: grid; gap: var(--space-4); }
 }
 
 .form-controls textarea { resize: vertical; }
+.form-controls input:is([type=date], [type=time]) { appearance: none; }
+.form-controls input:is([type=date], [type=time])::-webkit-date-and-time-value {
+  min-block-size: 1.5em;
+  text-align: start;
+}
+.date-control { position: relative; display: block; min-inline-size: 0; }
+.date-control input { display: block; }
+.date-control-hint { display: none; }
+.date-control[data-empty="true"]:not(:focus-within) .date-control-hint {
+  display: block;
+  position: absolute;
+  inset-inline-start: var(--space-3);
+  inset-block-start: 50%;
+  max-inline-size: calc(100% - var(--space-8));
+  transform: translateY(-50%);
+  color: var(--color-muted);
+  font-size: var(--text-body);
+  pointer-events: none;
+}
+.date-control[data-empty="true"] input:not(:focus)::-webkit-datetime-edit { opacity: 0; }
 .form-controls :is(input, textarea)::placeholder { color: var(--color-muted); }
 .form-controls .inline-check { display: flex; align-items: center; gap: var(--space-2); }
 .form-controls input[type=checkbox] {
@@ -241,6 +273,43 @@ li + li { margin-top: var(--space-1); }
 .calendar-dot { display: inline-block; flex: none; border-radius: 50%; width: .375rem; height: .375rem; }
 .calendar-dot.has-entries { background: var(--color-accent); }
 .calendar-day[aria-current=date] .calendar-dot.has-entries { background: var(--color-on-accent); }
+
+/* Wide data tables expose the same cells as stacked rows when their panel is narrow. */
+.adaptive-table { container-type: inline-size; min-inline-size: 0; }
+.adaptive-table table { inline-size: 100%; }
+.adaptive-table [data-cell-label]::before { display: none; }
+
+@container (max-width: 44rem) {
+  .adaptive-table table, .adaptive-table tbody { display: block; }
+  .adaptive-table thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .adaptive-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2) var(--space-3);
+    padding-block: var(--space-4);
+    border-block-end: 1px solid var(--color-surface-subtle);
+  }
+  .adaptive-table tbody tr > :is(th, td) {
+    display: block;
+    min-inline-size: 0;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .adaptive-table [scope=row] { grid-column: 1 / -1; }
+  .adaptive-table [data-cell-label]::before {
+    content: attr(data-cell-label);
+    display: block;
+    color: var(--color-muted);
+    font-size: var(--text-meta);
+  }
+}
 
 @media (min-width: 45rem) {
   .split-editor { grid-template-columns: minmax(13rem, 2fr) minmax(0, 3fr); }

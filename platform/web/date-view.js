@@ -126,7 +126,7 @@ Alpine.data('dateView', () => ({
   async load() {
     if (this.busy) return;
     this.busy = true;
-    this.message = 'Loading entries…';
+    this.message = '';
     try {
       await this.refresh();
       this.message = '';

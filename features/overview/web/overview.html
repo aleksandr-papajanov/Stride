@@ -4,28 +4,28 @@
       <h1>Overview</h1>
       <p class="date-line" x-text="dateLabel"></p>
     </div>
-    <div class="load-feedback overview-feedback"><p class="page-status" role="status" x-text="message"></p></div>
+    <div class="load-feedback"><p class="page-status" role="status" x-text="message"></p></div>
     <div class="overview-grid">
       <section class="chart-panel" aria-labelledby="overview-nutrition">
         <h2 id="overview-nutrition">Daily nutrition</h2>
-        <div class="load-slot load-slot-stable overview-card-slot" data-loading="true" :data-loading="!summary && !failed" :aria-busy="!summary && !failed">
-          <div x-cloak x-show="summary">
-            <p class="overview-number"><strong x-text="calories"></strong> <span>kcal</span></p>
+        <div :aria-busy="!summary && !failed">
+          <div x-show="!failed">
+            <p class="overview-number"><strong class="skeleton-text" data-pending="true" :data-pending="!summary" x-text="calories">—</strong> <span>kcal</span></p>
             <dl class="overview-macros">
-              <template x-for="macro in macros" :key="macro.name">
-                <div><dt x-text="macro.name"></dt><dd x-text="macro.value"></dd></div>
-              </template>
+              <div><dt>Protein</dt><dd><span class="skeleton-text" data-pending="true" :data-pending="!summary" x-text="protein">—</span></dd></div>
+              <div><dt>Fat</dt><dd><span class="skeleton-text" data-pending="true" :data-pending="!summary" x-text="fat">—</span></dd></div>
+              <div><dt>Carbs</dt><dd><span class="skeleton-text" data-pending="true" :data-pending="!summary" x-text="carbs">—</span></dd></div>
             </dl>
-            <p class="overview-meta" x-text="mealCount"></p>
+            <p class="overview-meta"><span class="skeleton-text" data-pending="true" :data-pending="!summary" x-text="mealCount">—</span></p>
           </div>
         </div>
       </section>
       <section class="chart-panel" aria-labelledby="overview-workouts">
         <h2 id="overview-workouts">Workouts</h2>
-        <div class="load-slot load-slot-stable overview-card-slot" data-loading="true" :data-loading="!summary && !failed" :aria-busy="!summary && !failed">
-          <div x-cloak x-show="summary">
-            <p class="overview-workout-status" x-text="workoutStatus"></p>
-            <dl class="overview-workout-times">
+        <div :aria-busy="!summary && !failed">
+          <div x-show="!failed">
+            <p class="overview-workout-status"><span class="skeleton-text" data-pending="true" :data-pending="!summary" x-text="workoutStatus">—</span></p>
+            <dl class="overview-workout-times" x-cloak x-show="plan || result || nextWorkout">
               <div x-show="plan"><dt>Plan</dt><dd x-text="plan"></dd></div>
               <div x-show="result"><dt>Actual</dt><dd x-text="result"></dd></div>
               <div x-show="nextWorkout"><dt>Next planned</dt><dd x-text="nextWorkout"></dd></div>

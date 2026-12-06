@@ -2,7 +2,7 @@
   <h1>Found vacancies</h1>
   <section class="diary-list" aria-label="Vacancies">
     <form class="form-controls job-filters" @submit.prevent="applyFilters">
-      <label>Search <input type="search" x-model="query.q" maxlength="120" placeholder="Job, employer or location"></label>
+      <label>Search <input type="search" x-model="query.q" maxlength="120" placeholder="Job or employer"></label>
       <label>Profile
         <select x-model="query.profile_id" @change="applyFilters">
           <option value="">All profiles</option>
@@ -14,7 +14,12 @@
       <label>Status
         <select aria-label="Status" x-model="query.status" @change="applyFilters"><option value="">All statuses</option>{{statuses}}</select>
       </label>
-      <label>Added since <input type="date" x-model="query.from" @change="applyFilters"></label>
+      <label>Added since
+        <span class="date-control" data-empty="true" :data-empty="!query.from">
+          <input type="date" x-model="query.from" @change="applyFilters">
+          <span class="date-control-hint" aria-hidden="true">Any date</span>
+        </span>
+      </label>
       <label>Sort by
         <select x-model="query.sort" @change="applyFilters">
           <option value="recent">Newest added</option>
@@ -33,22 +38,22 @@
     </div>
     <div class="load-slot jobs-table-slot" data-loading="true" :data-loading="loading && !hasRows" :aria-busy="loading">
       <p class="page-status" x-cloak x-show="empty">No vacancies match these filters.</p>
-      <div class="job-table-scroll" tabindex="0" role="region" aria-label="Found vacancies table" x-cloak x-show="hasRows">
-        <table class="job-table">
-          <thead><tr><th scope="col">Vacancy</th><th scope="col">Employer</th><th scope="col">Location</th><th scope="col">Added</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
-          <tbody>
+      <div class="adaptive-table" role="region" aria-label="Found vacancies table" x-cloak x-show="hasRows">
+        <table class="job-table" role="table">
+          <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Vacancy</th><th scope="col" role="columnheader">Employer</th><th scope="col" role="columnheader">Location</th><th scope="col" role="columnheader">Added</th><th scope="col" role="columnheader">Status</th><th scope="col" role="columnheader">Actions</th></tr></thead>
+          <tbody role="rowgroup">
             <template x-for="vacancy in entries" :key="vacancy.id">
-              <tr>
-                <th scope="row"><a class="job-title" :href="vacancyHref(vacancy.id)" x-text="vacancy.title"></a><span class="job-muted" x-text="vacancy.profile_name"></span></th>
-                <td x-text="vacancy.employer"></td>
-                <td x-text="vacancy.location"></td>
-                <td class="job-date" x-text="formatAdded(vacancy.added_at)"></td>
-                <td class="form-controls">
+              <tr role="row">
+                <th scope="row" role="rowheader"><a class="job-title" :href="vacancyHref(vacancy.id)" x-text="vacancy.title"></a><span class="job-muted" x-text="vacancy.profile_name"></span></th>
+                <td role="cell" data-cell-label="Employer" x-text="vacancy.employer"></td>
+                <td role="cell" data-cell-label="Location" x-text="vacancy.location"></td>
+                <td role="cell" data-cell-label="Added" x-text="formatAdded(vacancy.added_at)"></td>
+                <td role="cell" class="form-controls" data-cell-label="Status">
                   <select :value="vacancy.status" :aria-label="statusLabel(vacancy.title)" :disabled="busy" @change="setStatus(vacancy, $event)">
                     {{statuses}}
                   </select>
                 </td>
-                <td><button class="text-button" type="button" @click="confirmRemoval(vacancy)" :disabled="busy">Remove</button></td>
+                <td role="cell"><button class="text-button" type="button" @click="confirmRemoval(vacancy)" :disabled="busy">Remove</button></td>
               </tr>
             </template>
           </tbody>

@@ -16,7 +16,12 @@
             <h2>Workout details</h2>
             <label class="inline-check" x-show="recordingResult"><input type="checkbox" x-model="skipWorkout" :disabled="busy || !recordingResult"> Skip whole workout</label>
             <div class="nutrient-grid" x-show="!skippedWorkout">
-              <label>Start time<input type="time" x-model="draft.start_time" :disabled="busy || skippedWorkout"></label>
+              <label>Start time
+                <span class="date-control" data-empty="true" :data-empty="!draft.start_time">
+                  <input type="time" x-model="draft.start_time" :disabled="busy || skippedWorkout">
+                  <span class="date-control-hint" aria-hidden="true">Select time</span>
+                </span>
+              </label>
               <label>Duration, min<input type="number" min="1" max="{{durationMax}}" step="1" x-model="draft.duration_minutes" :disabled="busy || skippedWorkout"></label>
             </div>
             <label>Workout notes<textarea rows="2" maxlength="{{noteLimit}}" x-model="draft.notes" :disabled="busy"></textarea></label>

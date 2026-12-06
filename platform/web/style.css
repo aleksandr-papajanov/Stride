@@ -46,6 +46,9 @@ button:disabled { cursor: default; opacity: .58; }
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
 }
+@media (pointer: coarse) {
+  :is(input, select, textarea):focus-visible { outline-offset: -2px; }
+}
 
 :is(a:not(.button), .text-button):is(:hover, :focus-visible) {
   text-decoration-line: underline;
@@ -111,7 +114,7 @@ nav a:is(:hover, :focus-visible, [aria-current]) {
 .brand span { color: var(--color-accent); font: var(--text-label)/1 var(--font-ui); }
 
 main { padding-block: var(--section-gap) var(--space-12); }
-main > h1, main > .page-heading { margin-bottom: var(--section-gap); }
+main > h1, main > .page-heading { margin-bottom: var(--heading-gap); }
 .hero, .page-heading {
   display: flex;
   align-items: center;
