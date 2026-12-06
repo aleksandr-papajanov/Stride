@@ -1,15 +1,15 @@
 export function creationLog(db, owner, insertRows) {
   const find = (operationId) => db.prepare(
-    'SELECT fingerprint, attempt, added FROM creation_operations WHERE owner_id = ? AND operation_id = ?'
+    'SELECT fingerprint, attempt, added FROM stride_creation_operations WHERE owner_id = ? AND operation_id = ?'
   ).bind(owner, operationId);
 
   async function record(operationId, fingerprint, payload, count) {
     const attempt = crypto.randomUUID();
     const claim = db.prepare(`
-      INSERT INTO creation_operations (owner_id, operation_id, fingerprint, attempt, added, created_at)
+      INSERT INTO stride_creation_operations (owner_id, operation_id, fingerprint, attempt, added, created_at)
       SELECT ?, ?, ?, ?, ?, unixepoch()
       WHERE NOT EXISTS (
-        SELECT 1 FROM json_each(?) AS item JOIN activity_entries AS entry
+        SELECT 1 FROM json_each(?) AS item JOIN stride_activity_entries AS entry
           ON entry.owner_id = ? AND entry.id = json_extract(item.value, '$.id')
       )
       ON CONFLICT(owner_id, operation_id) DO NOTHING

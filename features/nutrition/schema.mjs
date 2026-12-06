@@ -1,6 +1,6 @@
 import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
-export const nutritionEntries = sqliteTable('nutrition_entries', {
+export const nutritionEntries = sqliteTable('stride_nutrition_entries', {
   ownerId: text('owner_id').notNull(),
   id: text('id').notNull(),
   day: text('day').notNull(),

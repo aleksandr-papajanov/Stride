@@ -8,5 +8,5 @@ function catalogTable(name) {
   }, (table) => [primaryKey({ columns: [table.ownerId, table.id] })]);
 }
 
-export const nutritionProducts = catalogTable('nutrition_products');
-export const nutritionRecipes = catalogTable('nutrition_recipes');
+export const nutritionProducts = catalogTable('stride_nutrition_products');
+export const nutritionRecipes = catalogTable('stride_nutrition_recipes');

@@ -244,13 +244,13 @@ test('racing writes, cross-client replay and edited replays leave a single compl
 test('a failed SQL insert rolls back the full meal batch and its operation key', async (t) => {
   const app = openWorker(t);
   app.sqlite.exec(
-    "CREATE TRIGGER reject_meal BEFORE INSERT ON nutrition_entries WHEN NEW.name = 'Soup' " +
+    "CREATE TRIGGER reject_meal BEFORE INSERT ON stride_nutrition_entries WHEN NEW.name = 'Soup' " +
       "BEGIN SELECT RAISE(ABORT, 'test rejection'); END"
   );
   const input = batch([food, { ...food, name: 'Soup' }]);
   assert.equal((await app.api('/api/entries/batch', add(input))).status, 503);
   assert.deepEqual((await app.api('/api/entries?day=' + day)).data, []);
-  assert.equal(app.sqlite.prepare('SELECT count(*) AS count FROM creation_operations').get().count, 0);
+  assert.equal(app.sqlite.prepare('SELECT count(*) AS count FROM stride_creation_operations').get().count, 0);
   app.sqlite.exec('DROP TRIGGER reject_meal');
   assert.equal((await app.api('/api/entries/batch', add(input))).data.added, 2);
 });

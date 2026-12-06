@@ -7,7 +7,7 @@ export function overviewRepository(db, owner) {
       const params = from === undefined ? [owner] : [owner, from, to];
       const { results } = await db.prepare(`
         SELECT id, kind, day, name, amount, details
-        FROM activity_entries WHERE owner_id = ?${byDay}
+        FROM stride_activity_entries WHERE owner_id = ?${byDay}
         ORDER BY day, created_at, operation_order, entry_order, id
       `).bind(...params).all();
       return results.map(unpackMeal);

@@ -1,4 +1,4 @@
-CREATE TABLE creation_operations (
+CREATE TABLE stride_creation_operations (
   owner_id TEXT NOT NULL,
   operation_id TEXT NOT NULL,
   fingerprint TEXT NOT NULL,
@@ -8,7 +8,7 @@ CREATE TABLE creation_operations (
   PRIMARY KEY (owner_id, operation_id)
 );
 --> statement-breakpoint
-CREATE TABLE nutrition_entries (
+CREATE TABLE stride_nutrition_entries (
   owner_id TEXT NOT NULL,
   id TEXT NOT NULL,
   day TEXT NOT NULL,
@@ -21,7 +21,7 @@ CREATE TABLE nutrition_entries (
   PRIMARY KEY (owner_id, id)
 );
 --> statement-breakpoint
-CREATE INDEX nutrition_entries_owner_day ON nutrition_entries (owner_id, day);
+CREATE INDEX stride_nutrition_entries_owner_day ON stride_nutrition_entries (owner_id, day);
 --> statement-breakpoint
 CREATE TABLE workout_days (
   owner_id TEXT NOT NULL,
@@ -39,14 +39,14 @@ CREATE TABLE workout_exercises (
   PRIMARY KEY (owner_id, id)
 );
 --> statement-breakpoint
-CREATE TABLE nutrition_products (
+CREATE TABLE stride_nutrition_products (
   owner_id TEXT NOT NULL,
   id TEXT NOT NULL,
   data TEXT NOT NULL CHECK (json_valid(data)),
   PRIMARY KEY (owner_id, id)
 );
 --> statement-breakpoint
-CREATE TABLE nutrition_recipes (
+CREATE TABLE stride_nutrition_recipes (
   owner_id TEXT NOT NULL,
   id TEXT NOT NULL,
   data TEXT NOT NULL CHECK (json_valid(data)),
@@ -58,9 +58,9 @@ CREATE TABLE nutrition_goals (
   data TEXT NOT NULL CHECK (json_valid(data))
 );
 --> statement-breakpoint
-CREATE VIEW activity_entries AS
+CREATE VIEW stride_activity_entries AS
 SELECT owner_id, id, 'food' AS kind, day, name, calories AS amount, created_at, operation_order, entry_order, details
-FROM nutrition_entries
+FROM stride_nutrition_entries
 UNION ALL
 SELECT owner_id, day AS id, 'workout' AS kind, day, 'Workout' AS name,
   COALESCE(json_extract(result, '$.duration_minutes'), 0) AS amount,

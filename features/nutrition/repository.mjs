@@ -21,11 +21,11 @@ export function unpackMeal(row) {
 
 export function insertMeals(db, { owner, operationId, attempt, payload }) {
   return db.prepare(`
-    INSERT INTO nutrition_entries (owner_id, id, day, name, calories, created_at, operation_order, entry_order, details)
+    INSERT INTO stride_nutrition_entries (owner_id, id, day, name, calories, created_at, operation_order, entry_order, details)
     SELECT o.owner_id, json_extract(i.value, '$.id'), json_extract(i.value, '$.day'),
       json_extract(i.value, '$.name'), json_extract(i.value, '$.amount'), o.created_at, o.rowid,
       CAST(i.key AS INTEGER), json_extract(i.value, '$.details')
-    FROM creation_operations AS o, json_each(?) AS i
+    FROM stride_creation_operations AS o, json_each(?) AS i
     WHERE o.owner_id = ? AND o.operation_id = ? AND o.attempt = ? AND o.added > 0
       AND json_extract(i.value, '$.kind') = 'food'
   `).bind(payload, owner, operationId, attempt);

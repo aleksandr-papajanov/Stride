@@ -33,7 +33,7 @@ const worker = new Miniflare({
     { type: 'ESModule', path: file('dist/server/index.js') },
   ],
   d1Databases: { DB: 'stride-local' },
-  d1Persist: file('.local/stride-workout-days'),
+  d1Persist: file('.local/stride-current-d1'),
 });
 
 try {
