@@ -53,6 +53,6 @@ npm run dev
 | Маршруты HTTP, CRUD, валидацию или авторизацию | [Бэкенд и API](Docs/Aspects/Backend.md) |
 | Поиск работы, профили с CV, вакансии и их статусы | [Поиск работы](Docs/Aspects/Jobs.md) |
 | Схему, SQL, миграции или хранение записей | [База данных](Docs/Aspects/Database.md) |
-| Инструменты плагина, протокол или их схемы | [MCP](Docs/Aspects/MCP.md) |
+| Инструменты плагина, протокол или их схемы | [MCP](Docs/Aspects/MCP.md) · [Справочник инструментов](Docs/Aspects/MCP-Endpoints.md) |
 | Тесты, проверку регрессии или доступов | [Проверки](Docs/Aspects/Testing.md) |
 | Установку зависимостей, сборку или хостинг | [Сборка и публикация](Docs/Aspects/Deployment.md) |

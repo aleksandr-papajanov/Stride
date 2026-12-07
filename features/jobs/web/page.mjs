@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { renderTemplate } from '../../../platform/web/assets.mjs';
 import { renderBackControl } from '../../../platform/web/components/back-control.mjs';
 import { renderEditorList } from '../../../platform/web/components/editor-list.mjs';
+import { renderFilterForm } from '../../../platform/web/components/filter-form.mjs';
 import { profileLimits, vacancyStatuses } from '../contract.mjs';
 
 const path = '/jobs';
@@ -9,10 +10,18 @@ const path = '/jobs';
 export const jobsPage = {
   path,
   title: 'Jobs',
-  submenu: [{ path, title: 'Vacancies' }, { path: path + '/profiles', title: 'Search profiles' }],
+  submenuTitle: 'Vacancies',
   async renderPage() {
     const statuses = Object.entries(vacancyStatuses).map(([key, label]) => '<option value="' + key + '">' + label + '</option>').join('');
-    return renderTemplate(await readFile(new URL('vacancies.html', import.meta.url), 'utf8'), { statuses });
+    const [page, fields] = await Promise.all(['vacancies.html', 'vacancy-filters.html']
+      .map((file) => readFile(new URL(file, import.meta.url), 'utf8')));
+    return renderTemplate(page, {
+      statuses,
+      filters: renderFilterForm({
+        label: 'Filter vacancies', searchLabel: 'Search vacancies', query: 'query',
+        queryLimit: 120, placeholder: 'Job or employer', fields: renderTemplate(fields, { statuses }),
+      }),
+    });
   },
 };
 
@@ -31,6 +40,7 @@ export const jobProfilesPage = {
   path: path + '/profiles',
   section: path,
   title: 'Search profiles',
+  inSubmenu: true,
   async renderPage() {
     return renderTemplate(await readFile(new URL('profiles.html', import.meta.url), 'utf8'), {
       ...profileLimits,

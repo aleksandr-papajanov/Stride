@@ -11,10 +11,10 @@ import { migrations } from '../scripts/migrations.mjs';
 const day = '2026-12-05';
 const food = { kind: 'food', name: 'Oatmeal', grams: 250, nutrition: { calories: 350, protein_g: 10, fat_g: 8, carbs_g: 56 } };
 
-function openWorker(t, fetchWorker = worker.fetch) {
+function openWorker(t, fetchWorker = worker.fetch, schema = migrations) {
   const sqlite = new DatabaseSync(':memory:');
   t.after(() => sqlite.close());
-  for (const { sql } of migrations) sqlite.exec(sql);
+  for (const { sql } of schema) sqlite.exec(sql);
   const DB = {
     prepare(sql) {
       return {
@@ -196,6 +196,29 @@ test('MCP catalog units convert to grams and saved portions keep their original 
   assert.equal(entries.find(({ name }) => name === 'Omelet').details.grams, 100);
 });
 
+test('catalog pickers search both catalogs with bounded results and keep names in sync', async (t) => {
+  const app = openWorker(t);
+  const products = '/api/nutrition/products';
+  const recipes = '/api/nutrition/recipes';
+  const per100 = { calories: 60, protein_g: 3, fat_g: 2, carbs_g: 7 };
+  const product = (name) => ({ name, per100, unit: { label: 'cup', grams: 100 } });
+  const { data: saved } = await app.api(products, add(product('Йогурт с ягодами')));
+  const { data: recipe } = await app.api(recipes, add({ name: 'Йогурт и овёс', ingredients: [{ product_id: saved.id, grams: 100 }] }));
+  await app.api(products, { ...add(product('Йогурт другой владелец')), owner: 'other' });
+  const search = (path, q) => app.api(path + '/search?' + new URLSearchParams({ q }));
+  assert.deepEqual((await search(products, 'ЙОГУР яг')).data.map(({ id }) => id), [saved.id]);
+  assert.deepEqual((await search(recipes, 'овё')).data.map(({ id }) => id), [recipe.id]);
+  assert.deepEqual((await search(products, 'несуществующий')).data, []);
+  assert.equal((await search(products, 'x'.repeat(121))).status, 400);
+  await app.api(products + '/' + saved.id, { method: 'PUT', body: product('Творог с ягодами') });
+  assert.deepEqual((await search(products, 'йог')).data, []);
+  assert.equal((await search(products, 'тво')).data[0].unit.label, 'cup');
+  await app.api(products + '/' + saved.id, { method: 'DELETE' });
+  assert.deepEqual((await search(products, 'тво')).data, []);
+  for (let index = 0; index < 14; index++) await app.api(products, add(product('Ягодный напиток ' + index)));
+  assert.equal((await search(products, 'ягод')).data.length, 12);
+});
+
 test('nutrition goals are shared between MCP and HTTP and scoped to the owner', async (t) => {
   const app = openWorker(t);
   const path = '/api/nutrition/goals';
@@ -301,7 +324,8 @@ test('workout plans and results share one day, preserve variable sets, and isola
   };
   const path = '/api/workouts/' + day;
   const { id } = await tool('workouts_add_exercise', { name: 'Leg press' });
-  assert.deepEqual(await tool('workouts_list_exercises', {}), [{ id, name: 'Leg press', format: 'strength' }]);
+  assert.deepEqual((await tool('workouts_list_exercises', {})).entries, [{ id, name: 'Leg press', format: 'strength' }]);
+  assert.deepEqual(await tool('workouts_get_exercise', { id }), { id, name: 'Leg press', format: 'strength' });
   assert.deepEqual((await app.api('/api/workouts/exercises', { owner: 'other' })).data, []);
   assert.equal((await app.api('/api/workouts/exercises/' + id, { method: 'PUT', owner: 'other', body: { name: 'No' } })).status, 404);
 
@@ -341,7 +365,21 @@ test('workout plans and results share one day, preserve variable sets, and isola
   assert.equal(updated.plan.exercises[0].name, 'Leg press');
   assert.deepEqual(updated.result, saved.result);
   const days = await tool('workouts_list_days', { from: day, to: day });
-  assert.deepEqual(days, [updated]);
+  assert.deepEqual(days, { entries: [updated], page: 1, has_more: false });
+
+  const to = '2026-12-06';
+  const occupied = '2026-12-07';
+  await tool('workouts_set_plan', { day: occupied, duration_minutes: 20, exercises: [] });
+  const conflict = await app.rpc('tools/call', toolArgs('workouts_move_day', { day, to: occupied }));
+  assert.equal(conflict.isError, true);
+  assert.match(conflict.content[0].text, /destination day already has a workout/);
+  assert.deepEqual(await tool('workouts_get_day', { day }), updated);
+  assert.equal((await app.api(path, { method: 'PATCH', owner: 'other', body: { to } })).status, 404);
+  const moved = await tool('workouts_move_day', { day, to });
+  assert.deepEqual(moved, { ...updated, day: to });
+  assert.deepEqual((await app.api(path)).data, { day, plan: null, result: null });
+  assert.deepEqual((await tool('workouts_list_days', { q: 'leg pr', status: 'partial' })).entries, [moved]);
+  assert.deepEqual(await tool('workouts_move_day', { day: to, to: day }), updated);
 
   await tool('workouts_set_result', { day, status: 'skipped', notes: 'Away', exercises: [] });
   const skipped = await tool('workouts_get_day', { day });
@@ -521,7 +559,7 @@ test('recipes combine catalog and custom ingredients; MCP supports catalog and m
   });
   assert.equal(updatedCheese.verified, true);
   assert.equal((await tool('nutrition_get_product', { id: cheese.id })).reference, 'Label');
-  assert.equal((await tool('nutrition_list_products', {}))[0].id, cheese.id);
+  assert.equal((await tool('nutrition_list_products', {})).entries[0].id, cheese.id);
   const ingredients = [
     { product_id: cheese.id, grams: 150 },
     { name: 'Applesauce', per100: applesNutrition, grams: 50 },
@@ -531,7 +569,7 @@ test('recipes combine catalog and custom ingredients; MCP supports catalog and m
   });
   assert.deepEqual(recipe.nutrition, { calories: 175, protein_g: 18, fat_g: 6, carbs_g: 12.25 });
   assert.equal((await tool('nutrition_get_recipe', { id: recipe.id })).instructions, 'Mix.');
-  assert.equal((await tool('nutrition_list_recipes', {}))[0].id, recipe.id);
+  assert.equal((await tool('nutrition_list_recipes', {})).entries[0].id, recipe.id);
   await tool('nutrition_delete_product', { id: cheese.id });
   const edited = await tool('nutrition_update_recipe', {
     id: recipe.id, data: { name: recipe.name, instructions: 'Chill.', yield_grams: 175, ingredients },
@@ -545,6 +583,12 @@ test('recipes combine catalog and custom ingredients; MCP supports catalog and m
   assert.deepEqual(entries[0].details.nutrition, { calories: 87.5, protein_g: 9, fat_g: 3, carbs_g: 6.13 });
   await tool('nutrition_delete_recipe', { id: recipe.id });
   assert.equal((await tool('nutrition_get_meal', { id: entries[0].id })).details.nutrition.calories, 87.5);
+  const to = '2026-12-06';
+  const moved = await tool('nutrition_move_meal', { id: entries[0].id, day: to });
+  assert.deepEqual(moved, { ...entries[0], day: to });
+  assert.deepEqual((await tool('nutrition_list_meals', { day })).entries, []);
+  assert.deepEqual((await tool('nutrition_list_meals', { q: 'cheese', from: day, to, source: 'recipe' })).entries, [moved]);
+  assert.equal((await app.api('/api/nutrition/' + moved.id, { method: 'PATCH', owner: 'other', body: { day } })).status, 404);
   await tool('nutrition_update_meal', {
     id: entries[0].id, data: { day, name: 'Dessert', grams: 80, nutrition: entries[0].details.nutrition },
   });
@@ -628,8 +672,8 @@ test('job search shares profiles and deduplicated vacancy history between MCP an
     assert.equal(result.isError, false, result.content[0].text);
     return JSON.parse(result.content[0].text);
   };
-  assert.deepEqual(await success('jobs_list_profiles', {}), [{ id, name: 'IT', active: true }]);
-  assert.deepEqual(await success('jobs_list_profiles', {}, 'other'), []);
+  assert.deepEqual((await success('jobs_list_profiles', {})).entries, [{ id, name: 'IT', active: true }]);
+  assert.deepEqual((await success('jobs_list_profiles', {}, 'other')).entries, []);
   assert.equal((await success('jobs_get_profile', { profile_id: id })).cv_text, input.cv_text);
   assert.equal((await call('jobs_get_profile', { profile_id: id }, 'other')).isError, true);
   assert.equal((await app.api(profile + '/cv', { owner: 'other' })).status, 404);
@@ -655,21 +699,36 @@ test('job search shares profiles and deduplicated vacancy history between MCP an
   assert.deepEqual((await app.api(vacancies)).data.entries, []);
   const first = await success('jobs_add_vacancies', args);
   assert.equal(first.added, 1);
-  const vacancy = vacancies + '/' + first.entries[0].id;
+  const vacancyId = first.entries[0].id;
+  const vacancy = vacancies + '/' + vacancyId;
   assert.equal((await success('jobs_add_vacancies', { entries: [{ ...entry, source_url: entry.platsbanken_url }] })).skipped, 1);
   assert.equal((await app.api(vacancies + '?q=' + encodeURIComponent('GÖTEBORG'))).data.entries.length, 1);
   assert.equal((await app.api(vacancy)).data.notes, entry.notes);
   assert.equal((await app.api(vacancy, { method: 'PATCH', body: { status: 'applied' }, owner: 'other' })).status, 404);
-  assert.equal((await app.api(vacancy, { method: 'PATCH', body: { status: 'applied' } })).data.status, 'applied');
+  assert.equal((await call('jobs_update_vacancy', { id: vacancyId, title: 'Forbidden' }, 'other')).isError, true);
+  const edited = await success('jobs_update_vacancy', {
+    id: vacancyId, status: 'applied', applied_on: '2020-12-05', title: 'IT analyst', notes: 'Updated criteria', posted_on: null,
+  });
+  assert.equal(edited.applied_on, '2020-12-05');
+  assert.equal(edited.posted_on, null);
+  assert.equal((await success('jobs_get_vacancy', { id: vacancyId })).notes, 'Updated criteria');
+  assert.equal((await success('jobs_list_vacancies', { q: 'ANALYST', status: 'applied', visibility: 'visible' })).entries[0].id, vacancyId);
+  const duplicate = await success('jobs_add_vacancies', { entries: [{ ...entry, source_url: 'https://example.test/other', platsbanken_url: undefined }] });
+  const duplicateId = duplicate.entries[0].id;
+  assert.equal((await call('jobs_update_vacancy', { id: duplicateId, source_url: entry.source_url, notes: 'Must not be partially saved' })).isError, true);
+  assert.equal((await success('jobs_get_vacancy', { id: duplicateId })).notes, entry.notes);
   assert.equal((await success('jobs_add_vacancies', args)).skipped, 1);
   assert.equal((await app.api(vacancy)).data.status, 'applied');
-  assert.equal((await app.api(vacancy, { method: 'DELETE' })).status, 200);
+  assert.equal((await call('jobs_delete_vacancy', { id: vacancyId }, 'other')).isError, true);
+  assert.deepEqual(await success('jobs_delete_vacancy', { id: vacancyId }), { removed: true });
   assert.equal((await app.api(vacancy, { method: 'DELETE' })).status, 200);
   assert.equal((await app.api(vacancy)).status, 404);
-  assert.deepEqual((await app.api(vacancies)).data.entries, []);
+  assert.deepEqual((await app.api(vacancies)).data.entries.map(({ id }) => id), [duplicateId]);
   const history = await success('jobs_list_vacancies', {});
-  assert.equal(history.entries.length, 1);
-  assert.ok(history.entries[0].removed_at);
+  assert.equal(history.entries.length, 2);
+  assert.ok(history.entries.find(({ id }) => id === vacancyId).removed_at);
+  assert.equal((await success('jobs_list_vacancies', { visibility: 'removed', q: 'analyst' })).entries.length, 1);
+  assert.equal((await success('jobs_list_vacancies', { visibility: 'visible', q: 'analyst' })).entries.length, 0);
   assert.equal((await success('jobs_add_vacancies', args)).skipped, 1);
 
   const { cv_pdf, ...edit } = input;
@@ -680,8 +739,109 @@ test('job search shares profiles and deduplicated vacancy history between MCP an
   assert.equal((await call('jobs_delete_profile', { profile_id: id }, 'other')).isError, true);
   assert.deepEqual(await success('jobs_delete_profile', { profile_id: id }), { id, removed: true });
   assert.deepEqual(await success('jobs_delete_profile', { profile_id: id }), { id, removed: true });
-  assert.deepEqual(await success('jobs_list_profiles', {}), [{ id: extra.id, name: extra.name, active: true }]);
+  assert.deepEqual((await success('jobs_list_profiles', {})).entries, [{ id: extra.id, name: extra.name, active: true }]);
   assert.equal((await app.api(profile)).status, 404);
   assert.equal((await call('jobs_update_profile', { profile_id: id, active: true })).isError, true);
   assert.equal((await success('jobs_list_vacancies', { profile_id: id })).entries[0].profile_name, input.name);
+});
+
+test('MCP filters long lists before paging and isolates searches by account', async (t) => {
+  const app = openWorker(t);
+  const call = (name, args, owner) => app.rpc('tools/call', toolArgs(name, args), owner);
+  const success = async (name, args, owner) => {
+    const result = await call(name, args, owner);
+    assert.equal(result.isError, false, result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  };
+  const post = async (path, body, owner) => {
+    const response = await app.api(path, { ...add(body), owner });
+    assert.equal(response.status, 201, JSON.stringify(response.data));
+    return response.data;
+  };
+  const { nutrition } = food;
+  const meal = { day, name: 'Завтрак', grams: 100, nutrition };
+  const product = { name: 'Завтрак', per100: nutrition, verified: true, unit: { label: 'bowl', grams: 100 } };
+  const recipe = { name: 'Завтрак', ingredients: [{ name: 'Oats', grams: 100, per100: nutrition }] };
+  const profile = { name: 'Завтрак', description: 'Повар', active: true };
+  const exercise = { name: 'Разминка', format: 'hold' };
+  const vacancy = { title: 'Повар', employer: 'Test', location: 'Stockholm', notes: 'Test vacancy' };
+  const signedInProfile = await post('/api/jobs/profiles', { ...profile, active: false });
+  await Promise.all([
+    post('/api/nutrition', meal, 'other'),
+    post('/api/nutrition/products', product, 'other'),
+    post('/api/nutrition/recipes', recipe, 'other'),
+    post('/api/jobs/profiles', profile, 'other'),
+    post('/api/workouts/exercises', exercise, 'other'),
+    post('/api/nutrition/products', { ...product, verified: false }),
+    post('/api/nutrition/recipes', { ...recipe, yield_units: 1, unit_label: 'bowl' }),
+    post('/api/workouts/exercises', { ...exercise, format: 'distance' }),
+  ]);
+  const vacancies = [];
+  for (let index = 1; index <= 26; index++) {
+    const [exerciseRow] = await Promise.all([
+      post('/api/workouts/exercises', { ...exercise, name: exercise.name + ' ' + index }),
+      post('/api/nutrition', { ...meal, name: meal.name + ' ' + index }),
+      post('/api/nutrition/products', { ...product, name: product.name + ' ' + index }),
+      post('/api/nutrition/recipes', { ...recipe, name: recipe.name + ' ' + index }),
+      post('/api/jobs/profiles', { ...profile, name: profile.name + ' ' + index }),
+    ]);
+    const date = '2026-12-' + String(index).padStart(2, '0');
+    const plan = { exercises: [{ exercise_id: exerciseRow.id, sets: [{ duration_seconds: 30 }] }] };
+    assert.equal((await app.api('/api/workouts/' + date + '/plan', { method: 'PUT', body: plan })).status, 200);
+    vacancies.push({ ...vacancy, profile_id: signedInProfile.id, source_url: 'https://example.test/job/' + index });
+  }
+  await success('jobs_update_profile', { profile_id: signedInProfile.id, active: true });
+  await success('jobs_add_vacancies', { entries: vacancies.slice(0, 20) });
+  await success('jobs_add_vacancies', { entries: vacancies.slice(20) });
+  await success('jobs_update_profile', { profile_id: signedInProfile.id, active: false });
+
+  const queries = {
+    nutrition_list_meals: { q: 'ЗАВТ', day, source: 'manual' },
+    nutrition_list_products: { q: 'ЗАВТ', verified: true, has_unit: true },
+    nutrition_list_recipes: { q: 'ЗАВТ', has_unit: false },
+    workouts_list_exercises: { q: 'РАЗМ', format: 'hold' },
+    workouts_list_days: { q: 'РАЗМ', from: '2026-12-01', to: '2026-12-31', status: 'planned' },
+    jobs_list_profiles: { q: 'ПОВ', active: true },
+    jobs_list_vacancies: { q: 'ПОВАР', status: 'new', visibility: 'visible', profile_id: signedInProfile.id },
+  };
+  for (const [name, filters] of Object.entries(queries)) {
+    const first = await success(name, filters);
+    const second = await success(name, { ...filters, page: 2 });
+    const missing = await success(name, { ...filters, page: 3 });
+    assert.deepEqual([first.entries.length, first.page, first.has_more], [25, 1, true], name);
+    assert.deepEqual([second.entries.length, second.page, second.has_more], [1, 2, false], name);
+    assert.deepEqual(missing.entries, [], name);
+    const keys = [...first.entries, ...second.entries].map((row) => row.id ?? row.day);
+    assert.equal(new Set(keys).size, 26, name);
+    assert.equal((await call(name, { ...filters, page: 0 })).isError, true, name);
+    const other = await success(name, { ...filters, page: 2 }, 'other');
+    assert.deepEqual(other.entries, [], name);
+  }
+  assert.deepEqual((await success('workouts_list_days', queries.workouts_list_days, 'other')).entries, []);
+  assert.deepEqual((await success('jobs_list_vacancies', queries.jobs_list_vacancies, 'other')).entries, []);
+  assert.equal((await call('nutrition_list_meals', { day, from: day })).isError, true);
+  assert.equal((await call('workouts_list_days', { from: '2026-12-31', to: day })).isError, true);
+});
+
+test('record search migration indexes records saved before the upgrade', async (t) => {
+  const searchMigration = migrations.findIndex(({ tag }) => tag === '0014_record_search');
+  const app = openWorker(t, worker.fetch, migrations.slice(0, searchMigration));
+  const { data: exercise } = await app.api('/api/workouts/exercises', add({ name: 'Разминка', format: 'hold' }));
+  assert.equal((await app.api('/api/workouts/' + day + '/plan', { method: 'PUT', body: {
+    exercises: [{ exercise_id: exercise.id, sets: [{ duration_seconds: 30 }] }],
+  } })).status, 200);
+  assert.equal((await app.api('/api/nutrition', add({ ...food, day }))).status, 201);
+  assert.equal((await app.api('/api/jobs/profiles', add({ name: 'IT', description: 'Support', active: true }))).status, 201);
+  app.sqlite.exec(migrations[searchMigration].sql);
+
+  for (const [name, query] of [
+    ['nutrition_list_meals', 'oatm'],
+    ['workouts_list_days', 'РАЗМ'],
+    ['workouts_list_exercises', 'РАЗМ'],
+    ['jobs_list_profiles', 'supp'],
+  ]) {
+    const result = await app.rpc('tools/call', toolArgs(name, { q: query }));
+    assert.equal(result.isError, false, result.content[0].text);
+    assert.equal(JSON.parse(result.content[0].text).entries.length, 1, name);
+  }
 });

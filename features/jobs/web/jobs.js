@@ -115,7 +115,7 @@ Alpine.data('jobVacancies', () => ({
   profiles: [],
   entries: [],
   query: { ...vacancyFilters },
-  appliedQuery: {},
+  appliedQuery: { ...vacancyFilters },
   page: 1,
   hasMore: false,
   busy: false,
@@ -164,6 +164,13 @@ Alpine.data('jobVacancies', () => ({
   applyFilters() {
     this.appliedQuery = { ...this.query };
     this.load(1);
+  },
+  get clearDisabled() {
+    return this.busy || (!vacancyListParams(this.query, 1).size && !vacancyListParams(this.appliedQuery, 1).size);
+  },
+  clearFilters() {
+    this.query = { ...vacancyFilters };
+    this.applyFilters();
   },
   previous() { this.load(this.page - 1); },
   next() { this.load(this.page + 1); },

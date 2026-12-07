@@ -1,4 +1,5 @@
 import { invalid, requireDay } from '../../platform/input.mjs';
+import { wordPrefixSearch } from '../../platform/storage/search-terms.mjs';
 
 export const journalApiPath = '/api/overview/journal';
 export const journalPageSize = 8;
@@ -29,10 +30,9 @@ export function readJournalQuery({ q = '', status = '', sort = 'recent', from = 
   const end = to ? requireDay(to) : null;
   if (start && end && start > end) throw invalid('The start date must be on or before the end date.');
   if (end) end.setUTCDate(end.getUTCDate() + 1);
-  const words = q.normalize('NFC').match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
   return {
     page: pageNumber, status, sort,
-    search: words.map((word) => '"' + word + '"*').join(' AND '),
+    search: wordPrefixSearch(q),
     fromTimestamp: start ? stockholmMidnight(start) : null,
     untilTimestamp: end ? stockholmMidnight(end) : null,
   };

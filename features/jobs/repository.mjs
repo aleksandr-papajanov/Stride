@@ -1,11 +1,18 @@
 import { HttpError } from '../../platform/http.mjs';
 import { invalid } from '../../platform/input.mjs';
-import { jobsDay, normalizeSearch, vacancyPageSize, vacancySorts } from './contract.mjs';
+import { listPage, listPageSize } from '../../platform/list-query.mjs';
+import { jobsDay, normalizeSearch, vacancyEditFields, vacancySorts } from './contract.mjs';
 
 const profileColumns = 'id, name, description, locations, instructions, cv_text, active, cv_pdf IS NOT NULL AS has_pdf';
 const vacancyColumns = `v.id, v.profile_id, p.name AS profile_name, v.title, v.employer, v.location,
   v.source_url, v.platsbanken_url, v.posted_on, v.deadline, v.added_at, v.applied_on, v.status, v.removed_at`;
 const vacancyJoin = 'FROM job_vacancies v JOIN job_profiles p ON p.owner = v.owner AND p.id = v.profile_id';
+const progressUpdate = `status = coalesce(?, status),
+  applied_on = CASE WHEN ? THEN ? WHEN ? = 'applied' THEN coalesce(applied_on, ?) ELSE applied_on END`;
+
+function progressValues({ status, applied_on }, today) {
+  return [status ?? null, Number(applied_on !== undefined), applied_on ?? null, status ?? null, today];
+}
 
 function profileRow(row) {
   return row && { ...row, active: Boolean(row.active), has_pdf: Boolean(row.has_pdf) };
@@ -32,6 +39,15 @@ export function jobRepository(db, owner) {
       const { results } = await statement(`SELECT id, name, active FROM job_profiles
         WHERE owner = ? AND deleted_at IS NULL ORDER BY active DESC, name COLLATE NOCASE, id`, owner).all();
       return results.map((row) => ({ ...row, active: Boolean(row.active) }));
+    },
+    async profilePage({ active, search, page }) {
+      const { results } = await statement(`SELECT id, name, active FROM job_profiles
+        WHERE owner = ? AND deleted_at IS NULL AND (? = '' OR active = ?)
+          ${search ? "AND id IN (SELECT record_id FROM record_search WHERE body MATCH ? AND owner_id = ? AND kind = 'profile')" : ''}
+        ORDER BY active DESC, name COLLATE NOCASE, id LIMIT ? OFFSET ?`,
+      owner, active, Number(active === 'true'), ...search ? [search, owner] : [],
+      listPageSize + 1, (page - 1) * listPageSize).all();
+      return listPage(results.map((row) => ({ ...row, active: Boolean(row.active) })), page);
     },
     async profile(id) {
       return profileRow(await statement(`SELECT ${profileColumns} FROM job_profiles
@@ -66,16 +82,16 @@ export function jobRepository(db, owner) {
       return row?.cv_pdf;
     },
     async vacancies(query) {
-      const { profile_id, status, q, from, sort, includeRemoved, page } = query;
+      const { profile_id, status, q, from, to, sort, visibility, page } = query;
       const { results } = await statement(`SELECT ${vacancyColumns} ${vacancyJoin}
-        WHERE v.owner = ? AND (? OR v.removed_at IS NULL)
+        WHERE v.owner = ? AND (? = 'all' OR (v.removed_at IS NULL) = ?)
           AND (? = '' OR v.profile_id = ?) AND (? = '' OR v.status = ?)
           AND instr(v.search_text, ?) > 0
-          AND v.added_on >= ?
+          AND v.added_on >= ? AND (? = '' OR v.added_on <= ?)
         ORDER BY ${vacancySorts[sort]}, v.id DESC LIMIT ? OFFSET ?`,
-      owner, Number(includeRemoved), profile_id, profile_id, status, status, q, from,
-      vacancyPageSize + 1, (page - 1) * vacancyPageSize).all();
-      return { entries: results.slice(0, vacancyPageSize), page, has_more: results.length > vacancyPageSize };
+      owner, visibility, Number(visibility === 'visible'), profile_id, profile_id, status, status, q, from, to, to,
+      listPageSize + 1, (page - 1) * listPageSize).all();
+      return listPage(results, page);
     },
     vacancy(id) {
       return statement(`SELECT ${vacancyColumns}, v.notes ${vacancyJoin}
@@ -100,11 +116,29 @@ export function jobRepository(db, owner) {
       const saved = results.flatMap(({ results }) => results);
       return { added: saved.length, skipped: entries.length - saved.length, entries: saved };
     },
-    patchVacancy(id, { status, applied_on }, today) {
-      return statement(`UPDATE job_vacancies SET status = coalesce(?, status),
-        applied_on = CASE WHEN ? THEN ? WHEN ? = 'applied' THEN coalesce(applied_on, ?) ELSE applied_on END
+    patchVacancy(id, progress, today) {
+      return statement(`UPDATE job_vacancies SET ${progressUpdate}
         WHERE owner = ? AND id = ? AND removed_at IS NULL RETURNING id, status, applied_on`,
-      status ?? null, Number(applied_on !== undefined), applied_on ?? null, status ?? null, today, owner, id).first();
+      ...progressValues(progress, today), owner, id).first();
+    },
+    async editVacancy(id, vacancy, previous, progress, today) {
+      if (vacancy.profile_id !== previous.profile_id) {
+        const profile = await statement('SELECT id FROM job_profiles WHERE owner = ? AND id = ? AND active = 1',
+          owner, vacancy.profile_id).first();
+        if (!profile) throw invalid('Choose an active job profile.');
+      }
+      const saved = await statement(`UPDATE OR IGNORE job_vacancies SET
+        ${vacancyEditFields.map((field) => field + ' = ?').join(', ')}, search_text = ?, ${progressUpdate}
+        WHERE owner = ? AND id = ? AND removed_at IS NULL
+          AND ${vacancyEditFields.map((field) => field + ' IS ?').join(' AND ')}
+          AND (? OR EXISTS (SELECT 1 FROM job_profiles WHERE owner = ? AND id = ? AND active = 1))
+        RETURNING id, ${vacancyEditFields.join(', ')}, status, applied_on, added_at`,
+      ...vacancyEditFields.map((field) => vacancy[field]),
+      normalizeSearch([vacancy.title, vacancy.employer, vacancy.location].join(' ')),
+      ...progressValues(progress, today), owner, id, ...vacancyEditFields.map((field) => previous[field]),
+      Number(vacancy.profile_id === previous.profile_id), owner, vacancy.profile_id).first();
+      if (!saved) throw new HttpError(409, 'conflict', 'The vacancy or profile changed, or the link is already saved.');
+      return saved;
     },
     async remove(id) {
       const row = await statement(`UPDATE job_vacancies SET removed_at = coalesce(removed_at, ?)

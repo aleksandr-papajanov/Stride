@@ -1,0 +1,17 @@
+<form class="form-controls filter-form" aria-label="{{label}}" @submit.prevent="applyFilters">
+  <div class="filter-search">
+    <label>{{searchLabel}}
+      <input type="search" x-model="{{query}}.q" maxlength="{{queryLimit}}" placeholder="{{placeholder}}" :disabled="busy">
+    </label>
+    <div class="form-actions">
+      <button class="button" type="submit" :disabled="busy">Search</button>
+      <button class="text-button" type="button" :disabled="clearDisabled" @click="clearFilters">Clear filters</button>
+    </div>
+  </div>
+  <details>
+    <summary>Filters and sorting</summary>
+    <div class="filter-grid filter-fields">
+      {{fields}}
+    </div>
+  </details>
+</form>

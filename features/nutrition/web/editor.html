@@ -11,21 +11,13 @@
         <option value="recipe">Recipe from catalog</option>
       </select>
     </label>
-    <div x-cloak x-show="usesCatalog">
-      <label>Catalog item
-        <select name="catalog_id" x-model="sourceId" :disabled="controlsDisabled" @change="resetMeasure">
-          <option value="">Select an item</option>
-          <template x-if="missingSavedItem">
-            <option :value="sourceId" x-text="editedEntry.name"></option>
-          </template>
-          <template x-for="item in choices" :key="item.id">
-            <option :value="item.id" x-text="choiceLabel(item)"></option>
-          </template>
-        </select>
-      </label>
-      <p x-show="catalogError" x-text="catalogError" role="status"></p>
-      <a :href="catalogHref" x-text="catalogLabel"></a>
-    </div>
+    <template x-if="usesCatalog">
+      <div @catalog-select.stop="chooseCatalogItem($event.detail)" @catalog-clear.stop="changeSource">
+        {{catalogPicker}}
+        <p x-show="catalogError" x-text="catalogError" role="status"></p>
+        <a :href="catalogHref" x-text="catalogLabel"></a>
+      </div>
+    </template>
     <label x-show="manual">Meal or product name
       <input name="name" x-ref="nameInput" x-model="name" maxlength="{{nameMaxLength}}" :disabled="controlsDisabled">
     </label>
@@ -50,7 +42,7 @@
     </fieldset>
     <p x-cloak x-show="portionLabel" x-text="portionLabel" role="status"></p>
     <div class="form-actions">
-      <button class="button button-primary" type="submit" :disabled="controlsDisabled" x-text="submitLabel">Add food</button>
+      <button class="button button-primary" type="submit" :disabled="controlsDisabled || catalogLoading" x-text="submitLabel">Add food</button>
       <button class="text-button" type="button" x-cloak x-show="showCancel" :disabled="busy" @click="reset">Cancel</button>
     </div>
   </form>

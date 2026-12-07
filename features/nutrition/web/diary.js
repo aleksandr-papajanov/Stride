@@ -1,32 +1,25 @@
 import Alpine from '@alpinejs/csp';
 import { jsonClient } from '../../../platform/client.mjs';
 import { mealKind, nutritionGoalsPath } from '../contract.mjs';
-import { formatNumber, portionWeightLabel } from './nutrients.js';
+import { formatNumber, nutrientDisplay, nutrientLabels, portionWeightLabel } from './nutrients.js';
 
 const requestGoals = jsonClient({ path: nutritionGoalsPath });
-const nutrients = [
-  { key: 'calories', label: 'Calories', unit: 'kcal' },
-  { key: 'protein_g', label: 'Protein', unit: 'g' },
-  { key: 'fat_g', label: 'Fat', unit: 'g' },
-  { key: 'carbs_g', label: 'Carbs', unit: 'g' },
-];
 const dateLabel = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'long' });
 
-function dailyBar({ key, label, unit }, actual, goal) {
-  const scale = Math.max(goal ? goal * 1.25 : 0, actual, 1);
-  const height = (value) => 100 * value / scale + '%';
+function dailyBar({ key, label, unit }, actual, goal, goalsUnavailable) {
   const difference = goal ? Math.round((actual - goal) * 100) / 100 : null;
+  const fill = goal ? Math.min(actual / goal * 100, 100) : 0;
+  const excess = difference > 0 ? (actual - goal) / actual * 100 : 0;
   let status = '';
   if (difference < 0) status = '−' + formatNumber(-difference) + ' ' + unit + ' below';
   if (difference > 0) status = '+' + formatNumber(difference) + ' ' + unit + ' over';
   if (difference === 0) status = 'On target';
   return {
-    key, label, status, goal,
+    key, label, status, hasGoal: Boolean(goal),
     actualLabel: formatNumber(actual) + ' ' + unit,
-    goalLabel: goal ? 'Goal ' + formatNumber(goal) + ' ' + unit : 'No goal',
-    fill: 'height: ' + height(goal ? Math.min(actual, goal) : 0),
-    marker: 'bottom: ' + height(goal ?? 0),
-    excess: 'bottom: ' + height(goal ?? 0) + '; height: ' + height(Math.max(0, goal ? (actual) - goal : 0)),
+    goalLabel: goal ? 'Goal ' + formatNumber(goal) + ' ' + unit : goalsUnavailable ? 'Goal unavailable' : 'No goal',
+    fill: 'height: ' + fill + '%',
+    excess: 'height: ' + (excess ? 'max(2px, ' + excess + '%)' : '0'),
     over: difference > 0,
   };
 }
@@ -52,16 +45,19 @@ Alpine.data('nutritionDiary', () => ({
 
   get dailyBars() {
     const nutrition = this.dailyTotals[mealKind]?.nutrition;
-    return nutrients.map((nutrient) => dailyBar(nutrient, nutrition?.[nutrient.key] ?? 0, this.goals[nutrient.key]));
+    return nutrientDisplay.map((nutrient) =>
+      dailyBar(nutrient, nutrition?.[nutrient.key] ?? 0, this.goals[nutrient.key], Boolean(this.goalStatus)));
+  },
+
+  get showSetGoals() {
+    return this.chartReady && !this.goalStatus && nutrientDisplay.some(({ key }) => !this.goals[key]);
   },
 
   get entriesHeading() {
     return 'Entries for ' + dateLabel.format(new Date(this.day + 'T12:00:00'));
   },
 
-  mealEnergy(entry) {
-    return formatNumber(entry.details.nutrition.calories) + ' kcal';
-  },
+  nutrientLabels,
 
   mealWeight(entry) {
     return portionWeightLabel(entry.details);

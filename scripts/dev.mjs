@@ -1,11 +1,28 @@
+import { once } from 'node:events';
+import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { Miniflare } from 'miniflare';
 import { migrations, statements } from './migrations.mjs';
 
 const file = (path) => fileURLToPath(new URL('../' + path, import.meta.url));
+const host = '127.0.0.1';
+const port = 4178;
+
+// Check the address before Miniflare can send internal requests to an existing listener.
+const portCheck = createServer((socket) => socket.destroy());
+try {
+  await once(portCheck.listen({ host, port }), 'listening');
+  await portCheck[Symbol.asyncDispose]();
+} catch (error) {
+  if (error.code !== 'EADDRINUSE') throw error;
+  console.error(`Stride could not start because ${host}:${port} is already in use.`);
+  console.error('Stop the previous dev server with Ctrl+C, or free the port, then run npm run dev again.');
+  process.exit(1);
+}
+
 const worker = new Miniflare({
-  host: '127.0.0.1',
-  port: 4178,
+  host,
+  port,
   compatibilityDate: '2026-07-01',
   modulesRoot: file('dist/server/'),
   modules: [
@@ -19,7 +36,7 @@ const worker = new Miniflare({
           fetch(request, env) {
             const { hostname, origin } = new URL(request.url);
             const caller = request.headers.get('Origin');
-            if (hostname !== '127.0.0.1' || (caller && caller !== origin)) {
+            if (hostname !== '${host}' || (caller && caller !== origin)) {
               return new Response(null, { status: 403 });
             }
 

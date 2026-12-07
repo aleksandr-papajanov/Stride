@@ -15,10 +15,9 @@
               <div class="daily-bar" :data-nutrient="bar.key">
                 <dt x-text="bar.label"></dt>
                 <dd>
-                  <div class="daily-track" aria-hidden="true">
+                  <div class="daily-track" :class="{ 'is-unset': !bar.hasGoal }" aria-hidden="true">
                     <span class="daily-fill" :style="bar.fill"></span>
                     <span class="daily-excess" :style="bar.excess"></span>
-                    <span class="daily-marker" x-show="bar.goal" :style="bar.marker"></span>
                   </div>
                   <strong class="daily-actual" x-text="bar.actualLabel"></strong>
                   <small x-text="bar.goalLabel"></small>
@@ -27,6 +26,9 @@
               </div>
             </template>
           </dl>
+          <div class="daily-goals-link" x-cloak x-show="showSetGoals">
+            <a class="text-button" href="/nutrition/settings">Set nutrition goals</a>
+          </div>
         </div>
       </section>
 
@@ -40,8 +42,10 @@
           <ul class="meal-list" x-cloak x-show="loaded">
             <template x-for="entry in dailyEntries" :key="entry.id">
               <li>
-                <div class="entry-name"><strong x-text="entry.name"></strong><small x-text="mealWeight(entry)"></small></div>
-                <span class="meal-energy" x-text="mealEnergy(entry)"></span>
+                <div class="entry-name">
+                  <strong x-text="entry.name"></strong>
+                  {{nutrientSummary}}
+                </div>
               </li>
             </template>
           </ul>

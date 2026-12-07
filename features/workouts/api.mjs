@@ -1,7 +1,8 @@
 import { allowMethods, featureApi, readId, readJson } from '../../platform/api.mjs';
 import { HttpError, json } from '../../platform/http.mjs';
 import { invalid, readName, requireDay, requireRange, requireRecord } from '../../platform/input.mjs';
-import { defaultExerciseFormat, exerciseNameLimit, statusLabels, workoutKind, workoutRangeLimit, workoutsApiPath } from './contract.mjs';
+import { readDateFilters, readFilter, readListQuery } from '../../platform/list-query.mjs';
+import { defaultExerciseFormat, exerciseFormats, exerciseLimit, exerciseNameLimit, statusLabels, workoutKind, workoutRangeLimit, workoutsApiPath } from './contract.mjs';
 import { prepareWorkout, readExerciseFormat } from './workout.mjs';
 import { resultStatus } from './progress.mjs';
 
@@ -15,7 +16,11 @@ function save(part) {
   return async (c) => {
     const day = dayOf(c);
     const { workouts } = c.var.db;
-    const [input, catalog, previous] = await Promise.all([readJson(c), workouts.listExercises(), workouts.get(day)]);
+    const input = await readJson(c);
+    const ids = Array.isArray(input?.exercises)
+      ? input.exercises.slice(0, exerciseLimit).map((exercise) => exercise?.exercise_id).filter((id) => typeof id === 'string')
+      : [];
+    const [catalog, previous] = await Promise.all([workouts.exercisesByIds(ids), workouts.get(day)]);
     return json(await workouts.save(day, part, prepareWorkout(input, part, catalog, previous)));
   };
 }
@@ -29,7 +34,14 @@ export const workoutsApi = featureApi(workoutsApiPath)
     const format = readExerciseFormat(input?.format === undefined ? defaultExerciseFormat : input.format);
     return json(await c.var.db.workouts.addExercise(name, format), 201);
   })
-  .all('/exercises/:id', allowMethods('PUT', 'DELETE'))
+  .all('/exercises/list', allowMethods('GET'))
+  .get('/exercises/list', async (c) => {
+    const query = c.req.query();
+    const format = readFilter(query.format, Object.keys(exerciseFormats), 'exercise format');
+    return json(await c.var.db.workouts.exercisePage({ ...readListQuery(query), format }));
+  })
+  .all('/exercises/:id', allowMethods('GET', 'PUT', 'DELETE'))
+  .get('/exercises/:id', async (c) => json(requireRecord(await c.var.db.workouts.exercise(readId(c)))))
   .put('/exercises/:id', async (c) => {
     const id = readId(c);
     const input = await readJson(c);
@@ -52,6 +64,12 @@ export const workoutsApi = featureApi(workoutsApiPath)
       return [day, { [workoutKind]: { count: 1, status, statusLabel: statusLabels[status] } }];
     }));
     return json({ entries, totals });
+  })
+  .all('/list', allowMethods('GET'))
+  .get('/list', async (c) => {
+    const query = c.req.query();
+    const status = readFilter(query.status, Object.keys(statusLabels), 'workout status');
+    return json(await c.var.db.workouts.page({ ...readListQuery(query), ...readDateFilters(query), status }));
   })
   .all('/:day/plan', allowMethods('PUT'))
   .put('/:day/plan', save('plan'))
@@ -81,10 +99,16 @@ export const workoutsApi = featureApi(workoutsApiPath)
       return { status: resultStatus(previous.plan, exercises, details), ...details, exercises };
     }));
   })
-  .all('/:day', allowMethods('GET', 'DELETE'))
+  .all('/:day', allowMethods('GET', 'PATCH', 'DELETE'))
   .get('/:day', async (c) => {
     const day = dayOf(c);
     return json(await c.var.db.workouts.get(day) ?? { day, plan: null, result: null });
+  })
+  .patch('/:day', async (c) => {
+    const day = dayOf(c);
+    const { to } = (await readJson(c)) ?? {};
+    requireDay(to);
+    return json(requireRecord(await c.var.db.workouts.move(day, to)));
   })
   .delete('/:day', async (c) => {
     const day = dayOf(c);

@@ -3,7 +3,7 @@ import { confirmAction } from '../../../../platform/web/components/confirm-actio
 import { jsonClient } from '../../../../platform/client.mjs';
 import { nutritionApiPath } from '../../contract.mjs';
 import { round } from '../../nutrients.mjs';
-import { blankNutrients, formatNumber, nutrientsLabel, numeric, portionWeightLabel, valuesOf } from '../../web/nutrients.js';
+import { blankNutrients, formatNumber, nutrientLabels, numeric, portionWeightLabel, valuesOf } from '../../web/nutrients.js';
 import { productsPath, recipeIngredientsLimit, recipesPath } from '../contract.mjs';
 
 const request = jsonClient({ path: nutritionApiPath });
@@ -28,10 +28,10 @@ Alpine.data('nutritionCatalog', () => ({
   recipe: recipeDraft(),
   editingIngredients: false,
   ingredientDraft: ingredient(),
+  ingredientProduct: null,
   selectedIngredient: '',
   ingredientSource: 'product',
   ingredientMeasure: 'grams',
-  productSearch: '',
   busy: false,
   loaded: false,
   message: '',
@@ -67,7 +67,7 @@ Alpine.data('nutritionCatalog', () => ({
 
   async refresh() {
     if (this.catalog === 'recipes') {
-      [this.products, this.recipes] = await Promise.all([request(productsPath), request(recipesPath)]);
+      this.recipes = await request(recipesPath);
     } else {
       this.products = await request(productsPath);
     }
@@ -86,13 +86,10 @@ Alpine.data('nutritionCatalog', () => ({
     }
   },
 
-  productLabel(row) {
-    const composition = nutrientsLabel(row.per100) + ' / 100 g';
-    return row.verified ? composition + ' · nutrition verified' : composition;
-  },
+  nutrientLabels,
 
-  recipeLabel(row) {
-    return row.yield_grams + ' g · ' + nutrientsLabel(row.nutrition);
+  recipeWeight(row) {
+    return formatNumber(row.yield_grams) + ' g';
   },
 
   resetProduct() {
@@ -150,22 +147,18 @@ Alpine.data('nutritionCatalog', () => ({
     return !this.selectedIngredient && this.ingredientLimitReached;
   },
 
-  get matchingProducts() {
-    const query = this.productSearch.trim().toLocaleLowerCase();
+  get pickerPath() { return nutritionApiPath + productsPath; },
+  get pickerLabel() { return 'Search products'; },
+  get pickerContext() { return this.ingredientDraft.key + ':' + this.ingredientDraft.product_id; },
+  get pickerDisabled() { return this.busy; },
+  get pickerSelection() {
     const { product_id, name } = this.ingredientDraft;
-    const matches = this.products.filter((row) => row.id === product_id || row.name.toLocaleLowerCase().includes(query));
-    if (product_id && !matches.some(({ id }) => id === product_id)) {
-      return [{ id: product_id, name: name + ' (saved nutrition)' }, ...matches];
-    }
-    return matches;
-  },
-
-  get productPickerMessage() {
-    return this.products.length ? 'No products match your search.' : 'Your product catalog is empty. Choose Custom ingredient or add a product in Products.';
+    if (!product_id) return null;
+    return this.ingredientProduct?.id === product_id ? this.ingredientProduct : { id: product_id, name };
   },
 
   ingredientName(item) {
-    return this.products.find(({ id }) => id === item.product_id)?.name ?? item.name;
+    return this.ingredientProduct?.id === item.product_id ? this.ingredientProduct.name : item.name;
   },
 
   ingredientWeight(item) {
@@ -177,7 +170,8 @@ Alpine.data('nutritionCatalog', () => ({
     const { product_id, units } = this.ingredientDraft;
     const saved = this.recipe.ingredients.find(({ key }) => key === this.selectedIngredient);
     if (saved?.product_id === product_id && saved.unit && saved.units === numeric(units)) return saved.unit;
-    return this.products.find(({ id }) => id === product_id)?.unit ?? this.ingredientDraft.unit ?? null;
+    const productUnit = this.ingredientProduct?.id === product_id ? this.ingredientProduct.unit : null;
+    return productUnit ?? this.ingredientDraft.unit ?? null;
   },
 
   get ingredientUsesUnits() {
@@ -212,9 +206,9 @@ Alpine.data('nutritionCatalog', () => ({
   newIngredient(focus = true) {
     this.selectedIngredient = '';
     this.ingredientDraft = ingredient();
+    this.ingredientProduct = null;
     this.ingredientMeasure = 'grams';
-    this.ingredientSource = this.products.length ? 'product' : 'manual';
-    this.productSearch = '';
+    this.ingredientSource = 'product';
     this.message = '';
     if (focus) this.$nextTick(() => this.$refs.ingredientSource.focus());
   },
@@ -222,11 +216,19 @@ Alpine.data('nutritionCatalog', () => ({
   editIngredient(item) {
     this.selectedIngredient = item.key;
     this.ingredientDraft = { ...item, per100: { ...item.per100 } };
+    this.ingredientProduct = null;
     this.ingredientMeasure = item.units === undefined ? 'grams' : 'units';
     this.ingredientSource = item.product_id ? 'product' : 'manual';
-    this.productSearch = '';
+    if (item.product_id) this.loadIngredientProduct(item);
     this.message = '';
     this.$nextTick(() => this.$refs.ingredientSource.focus());
+  },
+
+  async loadIngredientProduct({ key, product_id }) {
+    const product = await request(productsPath + '/' + encodeURIComponent(product_id)).catch(() => null);
+    if (this.ingredientDraft.key === key && this.ingredientDraft.product_id === product_id && !this.ingredientProduct) {
+      this.ingredientProduct = product;
+    }
   },
 
   chooseProduct(product) {
@@ -235,7 +237,16 @@ Alpine.data('nutritionCatalog', () => ({
       this.ingredientMeasure = 'grams';
     }
     this.ingredientDraft.product_id = product.id;
-    if (product.per100) this.ingredientDraft.name = product.name;
+    this.ingredientDraft.name = product.name;
+    this.ingredientProduct = product;
+  },
+
+  clearProduct() {
+    const { key, grams } = this.ingredientDraft;
+    this.ingredientDraft = { ...ingredient(), key, grams };
+    this.ingredientProduct = null;
+    this.ingredientMeasure = 'grams';
+    this.message = '';
   },
 
   saveIngredient() {

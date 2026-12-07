@@ -13,11 +13,11 @@
           <option value="manual">Custom ingredient</option>
         </select>
       </label>
-      <div x-show="!manualIngredient">
-        <label>Search products<input type="search" x-model="productSearch"></label>
-        <p x-show="!matchingProducts.length" x-text="productPickerMessage"></p>
-        {{productPicker}}
-      </div>
+      <template x-if="!manualIngredient">
+        <div @catalog-select.stop="chooseProduct($event.detail)" @catalog-clear.stop="clearProduct">
+          {{productPicker}}
+        </div>
+      </template>
       <label x-show="ingredientUnit">Measure in
         <select x-model="ingredientMeasure" :disabled="!ingredientUnit">
           <option value="grams">Grams</option>

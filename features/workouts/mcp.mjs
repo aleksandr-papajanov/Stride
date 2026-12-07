@@ -1,7 +1,7 @@
 import { uuidPattern } from '../../platform/input.mjs';
-import { apiTool } from '../../platform/mcp/api-tool.mjs';
-import { daySchema, objectSchema } from '../../platform/mcp/schema.mjs';
-import { durationLimits, exerciseFormats, exerciseLimit, exerciseMetrics, exerciseNameLimit, noteLimit, resultStatuses, setsLimit, timePattern, workoutResultStatuses, workoutsApiPath } from './contract.mjs';
+import { apiTool, listTool } from '../../platform/mcp/api-tool.mjs';
+import { daySchema, listSchema, objectSchema } from '../../platform/mcp/schema.mjs';
+import { durationLimits, exerciseFormats, exerciseLimit, exerciseMetrics, exerciseNameLimit, noteLimit, resultStatuses, setsLimit, statusLabels, timePattern, workoutResultStatuses, workoutsApiPath } from './contract.mjs';
 
 const readOnly = { readOnlyHint: true };
 const write = { readOnlyHint: false, idempotentHint: true, openWorldHint: false };
@@ -57,13 +57,19 @@ export const workoutsTools = [
     description: 'Returns the plan and the recorded result for one date.',
     annotations: readOnly, inputSchema: objectSchema({ day: daySchema }),
   }, (request, { day }) => request(dayPath(day))),
-  apiTool(workoutsApiPath, {
+  listTool(workoutsApiPath, '/list', {
     name: 'workouts_list_days', title: 'List workout days',
-    description: 'Returns workout plans and results for a date range of up to 31 days.',
-    annotations: readOnly, inputSchema: objectSchema({ from: daySchema, to: daySchema }),
-  }, async (request, range) => (await request('/view?' + new URLSearchParams(range))).entries),
+    description: 'Lists 25 workout days per page. Search exercise names or notes and filter by date range and status. Use has_more to fetch the next page.',
+    inputSchema: listSchema({ from: daySchema, to: daySchema, status: { type: 'string', enum: Object.keys(statusLabels) } }),
+  }),
   writePhase('plan', 'Set workout plan', 'Replaces the plan for one day. Provide each exercise’s sets using the fields for its format.'),
   writePhase('result', 'Record workout result', 'Replaces the outcome for one day, keeping the plan. Use partial for unfinished workouts and skipped with an empty exercise list to record a missed workout.'),
+  apiTool(workoutsApiPath, {
+    name: 'workouts_move_day', title: 'Move a workout to another day',
+    description: 'Moves the saved plan and result together, preserving their details. An occupied destination is rejected.',
+    annotations: { ...write, idempotentHint: false },
+    inputSchema: objectSchema({ day: daySchema, to: daySchema }),
+  }, (request, { day, to }) => request(dayPath(day), 'PATCH', { to })),
   apiTool(workoutsApiPath, {
     name: 'workouts_mark_exercise', title: 'Mark a planned exercise',
     description: 'Marks an unlogged planned exercise done as planned or skipped. Other exercise results are preserved.',
@@ -77,11 +83,16 @@ export const workoutsTools = [
     description: 'Deletes the plan and result for the day.',
     annotations: { ...write, destructiveHint: true }, inputSchema: objectSchema({ day: daySchema }),
   }, (request, { day }) => request(dayPath(day), 'DELETE')),
-  apiTool(workoutsApiPath, {
+  listTool(workoutsApiPath, '/exercises/list', {
     name: 'workouts_list_exercises', title: 'List exercises',
-    description: 'Lists the account’s exercise catalog with IDs and formats for workout plans and results.',
-    annotations: readOnly, inputSchema: objectSchema({}),
-  }, (request) => request('/exercises')),
+    description: 'Searches exercise names and filters by format, 25 per page. Use has_more to fetch the next page.',
+    inputSchema: listSchema({ format }),
+  }),
+  apiTool(workoutsApiPath, {
+    name: 'workouts_get_exercise', title: 'Get an exercise',
+    description: 'Reads the name and format of an exercise by ID.',
+    annotations: readOnly, inputSchema: objectSchema({ id }),
+  }, (request, { id }) => request(exercisePath(id))),
   apiTool(workoutsApiPath, {
     name: 'workouts_add_exercise', title: 'Add exercise',
     description: 'Adds an exercise to the catalog. Defaults to strength. Use distance for a run or assisted for a counterweight machine.',

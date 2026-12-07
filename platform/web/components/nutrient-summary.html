@@ -1,0 +1,11 @@
+<small class="nutrient-summary">
+  <span class="nutrient-summary-context" x-text="{{context}}"></span>
+  <template x-for="nutrient in {{values}}" :key="nutrient.key">
+    <span class="nutrient-value" :data-nutrient="nutrient.key" :title="nutrient.label">
+      <span class="nutrient-mark" aria-hidden="true" x-text="nutrient.mark"></span>
+      <span class="nutrient-amount" aria-hidden="true" x-text="nutrient.compactValue"></span>
+      <span class="visually-hidden" x-text="nutrient.label"></span>
+    </span>
+  </template>
+  {{verified}}
+</small>

@@ -1,4 +1,5 @@
 import { invalid, readName, requireDay, uuidPattern } from '../../platform/input.mjs';
+import { listQueryLimit, readDateFilters, readFilter, readPage } from '../../platform/list-query.mjs';
 
 export const jobsApiPath = '/api/jobs';
 export const jobsTimeZone = 'Europe/Stockholm';
@@ -25,7 +26,7 @@ export const profileLimits = { name: 100, description: 4000, locations: 1000, in
 export const vacancyLimits = { title: 200, employer: 200, location: 200, notes: 4000, url: 2000 };
 export const pdfMaxBytes = 1024 * 1024;
 export const vacancyBatchLimit = 20;
-export const vacancyPageSize = 25;
+export const vacancyEditFields = ['profile_id', 'title', 'employer', 'location', 'source_url', 'platsbanken_url', 'posted_on', 'deadline', 'notes'];
 
 function readText(value, label, max) {
   if (typeof value !== 'string' || value.length > max) throw invalid(label + ' must be at most ' + max + ' characters.');
@@ -115,27 +116,29 @@ export function readVacancies(input) {
   if (!Array.isArray(entries) || !entries.length || entries.length > vacancyBatchLimit) {
     throw invalid('Provide 1 to ' + vacancyBatchLimit + ' vacancies.');
   }
-  return entries.map((entry) => {
-    const { profile_id, title, employer, location, source_url, platsbanken_url, posted_on, deadline, notes } = entry ?? {};
-    const source = readUrl(source_url);
-    const platsbanken = platsbanken_url ? readUrl(platsbanken_url) : null;
-    const platsbankenAd = /^https:\/\/arbetsformedlingen\.se\/platsbanken\/annonser\/\d+$/;
-    if (platsbanken && !platsbankenAd.test(platsbanken)) throw invalid('Enter a direct Platsbanken vacancy link.');
-    if (platsbanken && platsbankenAd.test(source) && source !== platsbanken) {
-      throw invalid('The links point to different Platsbanken vacancies.');
-    }
-    return {
-      profile_id: readProfileId(profile_id),
-      title: readName(title, vacancyLimits.title),
-      employer: readName(employer, vacancyLimits.employer),
-      location: readName(location, vacancyLimits.location),
-      source_url: source,
-      platsbanken_url: platsbankenAd.test(source) ? source : platsbanken,
-      posted_on: readOptionalDay(posted_on),
-      deadline: readOptionalDay(deadline),
-      notes: readName(notes, vacancyLimits.notes),
-    };
-  });
+  return entries.map(readVacancy);
+}
+
+export function readVacancy(entry) {
+  const { profile_id, title, employer, location, source_url, platsbanken_url, posted_on, deadline, notes } = entry ?? {};
+  const source = readUrl(source_url);
+  const platsbanken = platsbanken_url ? readUrl(platsbanken_url) : null;
+  const platsbankenAd = /^https:\/\/arbetsformedlingen\.se\/platsbanken\/annonser\/\d+$/;
+  if (platsbanken && !platsbankenAd.test(platsbanken)) throw invalid('Enter a direct Platsbanken vacancy link.');
+  if (platsbanken && platsbankenAd.test(source) && source !== platsbanken) {
+    throw invalid('The links point to different Platsbanken vacancies.');
+  }
+  return {
+    profile_id: readProfileId(profile_id),
+    title: readName(title, vacancyLimits.title),
+    employer: readName(employer, vacancyLimits.employer),
+    location: readName(location, vacancyLimits.location),
+    source_url: source,
+    platsbanken_url: platsbankenAd.test(source) ? source : platsbanken,
+    posted_on: readOptionalDay(posted_on),
+    deadline: readOptionalDay(deadline),
+    notes: readName(notes, vacancyLimits.notes),
+  };
 }
 
 export function readStatus(status) {
@@ -149,28 +152,29 @@ export function normalizeSearch(text) {
 
 export function readVacancyChanges(input, today) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid('Provide vacancy changes.');
-  const { status, applied_on } = input;
-  if (status === undefined && applied_on === undefined) throw invalid('Choose a status or an application date.');
+  const { status, applied_on, ...details } = input;
+  const keys = Object.keys(details);
+  if (keys.some((key) => !vacancyEditFields.includes(key))) throw invalid('Provide valid vacancy fields to update.');
+  if (!keys.length && status === undefined && applied_on === undefined) throw invalid('Provide at least one vacancy field to update.');
   if (status !== undefined) readStatus(status);
   if (applied_on !== undefined && applied_on !== null) {
     requireDay(applied_on);
     if (applied_on > today) throw invalid('The application date cannot be in the future.');
   }
-  return { status, applied_on };
+  return { progress: { status, applied_on }, details };
 }
 
 export function readVacancyQuery(query) {
-  const { profile_id = '', status = '', q = '', from = '', sort = 'recent', removed = '', page = '1' } = query;
-  const pageNumber = Number(page);
-  if (!Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > 10000) throw invalid('Choose a valid page.');
+  const { profile_id = '', status = '', q = '', sort = 'recent', removed = '', visibility, page } = query;
   if (!Object.hasOwn(vacancySorts, sort)) throw invalid('Choose a valid sort order.');
   return {
     profile_id: profile_id && readProfileId(profile_id),
     status: status && readStatus(status),
-    q: normalizeSearch(readText(q, 'Search', 120)),
-    from: from && readOptionalDay(from),
+    q: normalizeSearch(readText(q, 'Search', listQueryLimit)),
+    ...readDateFilters(query),
     sort,
-    includeRemoved: removed === '1',
-    page: pageNumber,
+    visibility: readFilter(visibility, ['all', 'visible', 'removed'], 'vacancy visibility')
+      || (removed === '1' ? 'all' : 'visible'),
+    page: readPage(page),
   };
 }

@@ -1,7 +1,7 @@
-import { apiTool } from '../../../platform/mcp/api-tool.mjs';
-import { objectSchema } from '../../../platform/mcp/schema.mjs';
+import { listTool } from '../../../platform/mcp/api-tool.mjs';
+import { listSchema, objectSchema } from '../../../platform/mcp/schema.mjs';
 import { nutritionApiPath, per100Limits } from '../contract.mjs';
-import { itemTools, readOnly } from '../mcp-item-tools.mjs';
+import { itemTools } from '../mcp-item-tools.mjs';
 import { gramsSchema, idSchema, nutrientsSchema, requiredFields, unitLabelSchema, unitsSchema } from '../mcp-schemas.mjs';
 import { catalogNameLimit, productReferenceLimit, productsPath, recipeIngredientsLimit, recipeInstructionsLimit, recipesPath } from './contract.mjs';
 
@@ -31,10 +31,14 @@ export const catalogTools = [
 ].flatMap(([route, listName, key, title, plural, payload]) => {
   const path = nutritionApiPath + route;
   return [
-    apiTool(path, {
+    listTool(path, '/list', {
       name: listName, title: 'List ' + plural,
-      description: 'Lists catalog entries for the current user.', annotations: readOnly, inputSchema: objectSchema({}),
-    }, (request) => request()),
+      description: 'Searches names and returns 25 catalog summaries per page. Use has_more to fetch the next page, and the get tool for full details.',
+      inputSchema: listSchema({
+        has_unit: { type: 'boolean' },
+        ...(key === 'product' && { verified: { type: 'boolean' } }),
+      }),
+    }),
     ...itemTools(path, key, title, payload),
   ];
 });

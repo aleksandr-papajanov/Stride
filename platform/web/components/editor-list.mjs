@@ -6,12 +6,12 @@ const [panelTemplate, rowsTemplate] = await Promise.all(['editor-list.html', 'ed
 
 // These options are build-time labels and Alpine expressions defined in feature source.
 export function renderEditorRows({
-  each, key, selected, disabled = 'false', select, label, details, className = '', remove,
+  each, key, selected, disabled = 'false', select, label, details, metadata, className = '', remove,
 }) {
   return renderTemplate(rowsTemplate, {
     each, key, selected, disabled, select, label,
     className: className ? ' ' + className : '',
-    metadata: details ? '<small x-text="' + details + '" x-show="' + details + '"></small>' : '',
+    metadata: metadata ?? (details ? '<small x-text="' + details + '" x-show="' + details + '"></small>' : ''),
     removeButton: remove ? renderTemplate(
       '<button class="icon-action" type="button" :aria-label="{{label}}" :disabled="{{disabled}}" x-show="{{show}}" @click="{{action}}">×</button>',
       { disabled, show: 'true', ...remove },

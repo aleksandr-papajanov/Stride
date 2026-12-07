@@ -1,4 +1,5 @@
 import { HttpError } from '../../platform/http.mjs';
+import { listPage, listPageSize } from '../../platform/list-query.mjs';
 
 function unpack(row) {
   return row && {
@@ -21,6 +22,30 @@ export function workoutRepository(db, owner) {
     },
     async get(day) {
       return unpack(await readDay(day));
+    },
+    async page({ from, to, status, search, page }) {
+      const { results } = await db.prepare(`
+        SELECT day, plan, result FROM workout_days
+        WHERE owner_id = ? AND (? = '' OR day >= ?) AND (? = '' OR day <= ?)
+          AND (? = '' OR coalesce(json_extract(result, '$.status'), 'planned') = ?)
+          ${search ? "AND day IN (SELECT record_id FROM record_search WHERE body MATCH ? AND owner_id = ? AND kind = 'workout')" : ''}
+        ORDER BY day DESC LIMIT ? OFFSET ?
+      `).bind(owner, from, from, to, to, status, status, ...search ? [search, owner] : [],
+        listPageSize + 1, (page - 1) * listPageSize).all();
+      return listPage(results.map(unpack), page);
+    },
+    async move(day, to) {
+      if (day === to) return unpack(await readDay(day));
+      const moved = await db.prepare(`
+        UPDATE workout_days SET day = ?
+        WHERE owner_id = ? AND day = ? AND NOT EXISTS (
+          SELECT 1 FROM workout_days WHERE owner_id = ? AND day = ?
+        ) RETURNING day, plan, result
+      `).bind(to, owner, day, owner, to).first();
+      if (!moved && await readDay(day)) {
+        throw new HttpError(409, 'conflict', 'The destination day already has a workout.');
+      }
+      return unpack(moved);
     },
     async nextPlan(day) {
       return unpack(await db.prepare(`
@@ -61,6 +86,26 @@ export function workoutRepository(db, owner) {
         'SELECT id, name, format FROM workout_exercises WHERE owner_id = ? ORDER BY name COLLATE NOCASE, id'
       ).bind(owner).all();
       return results;
+    },
+    async exercisesByIds(ids) {
+      if (!ids.length) return [];
+      const { results } = await db.prepare(`
+        SELECT id, name, format FROM workout_exercises
+        WHERE owner_id = ? AND id IN (SELECT value FROM json_each(?))
+      `).bind(owner, JSON.stringify(ids)).all();
+      return results;
+    },
+    async exercisePage({ format, search, page }) {
+      const { results } = await db.prepare(`
+        SELECT id, name, format FROM workout_exercises
+        WHERE owner_id = ? AND (? = '' OR format = ?)
+          ${search ? "AND id IN (SELECT record_id FROM record_search WHERE body MATCH ? AND owner_id = ? AND kind = 'exercise')" : ''}
+        ORDER BY name COLLATE NOCASE, id LIMIT ? OFFSET ?
+      `).bind(owner, format, format, ...search ? [search, owner] : [], listPageSize + 1, (page - 1) * listPageSize).all();
+      return listPage(results, page);
+    },
+    exercise(id) {
+      return db.prepare('SELECT id, name, format FROM workout_exercises WHERE owner_id = ? AND id = ?').bind(owner, id).first();
     },
     addExercise(name, format) {
       return db.prepare('INSERT INTO workout_exercises (owner_id, id, name, format) VALUES (?, ?, ?, ?) RETURNING id, name, format')

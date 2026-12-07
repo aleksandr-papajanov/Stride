@@ -16,7 +16,8 @@ export async function buildPageAssets(pages) {
       navLink(path, title, page.path === path ? 'page' : section === path ? 'location' : '')
     ).join('');
     const parent = sections.find(({ path }) => path === section);
-    const links = parent.submenu ?? pages.filter((item) => item.section === section && item.inSubmenu);
+    const children = pages.filter((item) => item.section === section && item.inSubmenu);
+    const links = children.length ? [{ path: section, title: parent.submenuTitle ?? parent.title }, ...children] : [];
     const submenu = links.length
       ? '<nav class="subnav" aria-label="' + parent.title + ' — submenu">' +
         links.map(({ path, title }) => navLink(path, title, page.path === path ? 'page' : '')).join('') + '</nav>'

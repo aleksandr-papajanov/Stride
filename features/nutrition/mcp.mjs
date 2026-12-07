@@ -1,19 +1,28 @@
-import { apiTool } from '../../platform/mcp/api-tool.mjs';
-import { datedBatchSchema, daySchema, objectSchema } from '../../platform/mcp/schema.mjs';
+import { apiTool, listTool } from '../../platform/mcp/api-tool.mjs';
+import { datedBatchSchema, daySchema, listSchema, objectSchema } from '../../platform/mcp/schema.mjs';
 import { mealBatchLimit, nutritionApiPath } from './contract.mjs';
-import { itemTools, readOnly, writes } from './mcp-item-tools.mjs';
-import { mealOptions, requiredFields } from './mcp-schemas.mjs';
+import { itemTools, writes } from './mcp-item-tools.mjs';
+import { idSchema, mealOptions, requiredFields } from './mcp-schemas.mjs';
 
 const meal = { oneOf: mealOptions().map(({ properties, required }) =>
   requiredFields({ ...properties, day: daySchema }, [...required, 'day'])) };
 
 export const mealTools = [
-  apiTool(nutritionApiPath, {
+  listTool(nutritionApiPath, '/list', {
     name: 'nutrition_list_meals',
-    title: 'List meals for a day',
-    description: 'Shows portion weight, nutrition, and source.',
-    annotations: readOnly, inputSchema: objectSchema({ day: daySchema }),
-  }, async (request, { day = '' } = {}) => ({ day, entries: await request('?' + new URLSearchParams({ day })) })),
+    title: 'Search meal entries',
+    description: 'Lists 25 portions per page. Search by name and filter by source, one day or an inclusive date range. Use has_more to fetch the next page.',
+    inputSchema: listSchema({
+      day: daySchema, from: daySchema, to: daySchema,
+      source: { type: 'string', enum: ['manual', 'product', 'recipe'] },
+    }),
+  }),
+  apiTool(nutritionApiPath, {
+    name: 'nutrition_move_meal', title: 'Move a meal to another day',
+    description: 'Changes the date of a saved portion by ID. Preserves its saved source, amount and nutrition.',
+    annotations: { ...writes, idempotentHint: true },
+    inputSchema: objectSchema({ id: idSchema, day: daySchema }),
+  }, (request, { id, day }) => request('/' + encodeURIComponent(id), 'PATCH', { day })),
   apiTool(nutritionApiPath, {
     name: 'nutrition_add_meals',
     title: 'Add meal entries',

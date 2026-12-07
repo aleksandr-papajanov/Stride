@@ -15,3 +15,13 @@ export function apiTool(path, definition, run, retryHint = '') {
     },
   };
 }
+
+export function listTool(path, route, definition, defaults) {
+  return apiTool(path, { ...definition, annotations: { readOnlyHint: true } }, (request, input) => {
+    const query = new URLSearchParams(defaults);
+    for (const key of Object.keys(definition.inputSchema.properties)) {
+      if (input[key] !== undefined) query.set(key, input[key]);
+    }
+    return request(route + '?' + query);
+  });
+}

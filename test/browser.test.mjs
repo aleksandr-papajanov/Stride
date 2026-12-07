@@ -47,8 +47,8 @@ test('overview shows read-only daily totals, a planned workout, and a paginated 
     start_time: '18:30', duration_minutes: 45, exercises: [],
   } });
   assert.ok(plan.ok(), await plan.text());
-  const future = await page.request.put('/api/workouts/2026-12-10/plan', { headers, data: {
-    start_time: '17:00', duration_minutes: 35, exercises: [],
+  const future = await page.request.put('/api/workouts/2026-12-11/plan', { headers, data: {
+    start_time: '17:00', duration_minutes: 35, notes: 'Intervals', exercises: [],
   } });
   assert.ok(future.ok(), await future.text());
   const tool = async (name, args) => {
@@ -65,9 +65,16 @@ test('overview shows read-only daily totals, a planned workout, and a paginated 
     ...breakfast, day, batch_id: crypto.randomUUID(),
     entries: [{ name: 'Oatmeal', grams: 250, nutrition: { calories: 350, protein_g: 10, fat_g: 8, carbs_g: 56 } }],
   });
+  const foundMeals = await tool('nutrition_list_meals', { ...breakfast, day, q: 'oatm', source: 'manual' });
+  assert.equal(foundMeals.entries[0].name, 'Oatmeal');
   await tool('journal_finish_task', { ...breakfast, summary: 'Logged oatmeal for breakfast.' });
   for (let index = 1; index <= 8; index++) {
     const task = await tool('journal_start_task', { title: 'Review workouts ' + index });
+    if (index === 1) {
+      await tool('workouts_move_day', { ...task, day: '2026-12-11', to: '2026-12-10' });
+      const { entries } = await tool('workouts_list_days', { ...task, q: 'interv', status: 'planned' });
+      assert.deepEqual(entries.map(({ day }) => day), ['2026-12-10']);
+    }
     await tool('workouts_get_day', { ...task, day });
     await tool('journal_finish_task', { ...task, summary: 'Reviewed workouts ' + index + '.' });
   }
@@ -105,6 +112,7 @@ test('overview shows read-only daily totals, a planned workout, and a paginated 
   await journal.getByLabel('Sort by').selectOption('oldest');
   await page.waitForFunction((text) => document.querySelector('.journal-entries li')?.textContent === text, secondPage[0]);
   await journal.getByLabel('Through').fill('2025-01-01');
+  await journal.getByRole('button', { name: 'Search', exact: true }).click();
   await journal.getByText('No journal entries match these filters.').waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   assert.deepEqual(errors, []);
@@ -131,7 +139,9 @@ test('browser plans a workout next week and records a partial result with separa
 
   try {
     await page.goto('/workouts?day=2099-12-02');
-    await page.getByRole('navigation', { name: 'Workouts — submenu' }).getByRole('link', { name: 'Exercises' }).click();
+    const submenu = page.getByRole('navigation', { name: 'Workouts — submenu' });
+    assert.equal(await submenu.getByRole('link', { name: 'Diary' }).getAttribute('aria-current'), 'page');
+    await submenu.getByRole('link', { name: 'Exercises' }).click();
     const exerciseForm = page.getByRole('form', { name: 'Exercise' });
     await exerciseForm.getByLabel('Exercise name').fill(press);
     const [created] = await Promise.all([
@@ -283,7 +293,8 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
     const primary = page.getByRole('navigation', { name: 'Main menu' });
     assert.deepEqual(await primary.getByRole('link').allTextContents(), ['Overview', 'Nutrition', 'Workouts', 'Jobs']);
     const submenu = page.getByRole('navigation', { name: 'Nutrition — submenu' });
-    assert.deepEqual(await submenu.getByRole('link').allTextContents(), ['Products', 'Recipes', 'Settings']);
+    assert.deepEqual(await submenu.getByRole('link').allTextContents(), ['Diary', 'Products', 'Recipes', 'Settings']);
+    assert.equal(await submenu.getByRole('link', { name: 'Diary' }).getAttribute('aria-current'), 'page');
     const calendar = page.getByRole('region', { name: 'Nutrition calendar' });
     const calendarDays = calendar.locator('.calendar-day');
     await calendarDays.last().waitFor();
@@ -304,6 +315,10 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
     await product.getByLabel('Nutrition verified').check();
     await product.getByRole('button', { name: 'Add product' }).click();
     await page.locator('li').getByText(productName, { exact: true }).waitFor();
+    const productSummary = page.locator('.row-select').filter({ hasText: productName }).locator('.nutrient-summary');
+    await productSummary.getByText('Nutrition verified', { exact: true }).waitFor();
+    assert.equal(await productSummary.locator('.nutrient-summary-context').textContent(), 'Per 100 g');
+    assert.deepEqual(await productSummary.locator('.nutrient-amount').allTextContents(), ['46', '3.5 g', '1.5 g', '4.7 g']);
     productId = (await (await page.request.get('/api/nutrition/products')).json()).find(({ name }) => name === productName).id;
     await page.getByRole('button', { name: new RegExp('^' + productName) }).click();
     assert.equal(await page.locator('.row-select[aria-pressed=true] strong').textContent(), productName);
@@ -320,8 +335,18 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
     await recipe.getByRole('button', { name: 'Edit ingredients' }).click();
     const ingredients = page.getByRole('region', { name: 'Edit recipe ingredients' });
     const ingredient = ingredients.getByRole('form', { name: 'Ingredient' });
-    await ingredient.getByLabel('Search products').fill(productName);
-    await ingredient.getByRole('button', { name: productName, exact: true }).click();
+    const ingredientSearch = ingredient.getByLabel('Search products');
+    const ingredientResult = ingredient.locator('.catalog-picker .editor-rows').getByText(productName, { exact: true });
+    await ingredientSearch.fill(productName);
+    await ingredientResult.click();
+    const clearIngredient = ingredient.getByRole('button', { name: 'Clear selection: ' + productName });
+    await clearIngredient.waitFor();
+    await ingredientSearch.waitFor({ state: 'hidden' });
+    await clearIngredient.click();
+    await ingredientSearch.waitFor();
+    assert.equal(await ingredientSearch.inputValue(), '');
+    await ingredientSearch.fill(productName);
+    await ingredientResult.click();
     await ingredient.getByLabel('Measure in').selectOption('units');
     await ingredient.getByLabel('Ingredient quantity').fill('2');
     await ingredient.getByRole('button', { name: 'Save ingredient' }).click();
@@ -345,6 +370,9 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
     ]);
     assert.ok(createRecipe.ok(), await createRecipe.text());
     await page.getByText(recipeName, { exact: true }).waitFor();
+    const recipeSummary = page.locator('.row-select').filter({ hasText: recipeName }).locator('.nutrient-summary');
+    assert.equal(await recipeSummary.locator('.nutrient-summary-context').textContent(), '200 g');
+    assert.deepEqual(await recipeSummary.locator('.nutrient-amount').allTextContents(), ['96', '3.5 g', '1.5 g', '17.2 g']);
     const saved = (await (await page.request.get('/api/nutrition/recipes')).json()).find(({ name }) => name === recipeName);
     recipeId = saved.id;
     assert.equal(saved.instructions, 'Mix and chill.');
@@ -376,9 +404,12 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
     await form.getByRole('button', { name: 'Add food' }).click();
     await card.getByText(manualName, { exact: true }).waitFor();
 
-    for (const [type, id, label] of [['product', productId, productName], ['recipe', recipeId, recipeName]]) {
+    for (const [type, label] of [['product', productName], ['recipe', recipeName]]) {
       await form.locator('select[name=source]').selectOption(type);
-      await form.locator('select[name=catalog_id]').selectOption(id);
+      const search = form.getByLabel(type === 'product' ? 'Search products' : 'Search recipes');
+      await search.fill(label);
+      await form.locator('.catalog-picker button strong').getByText(label, { exact: true }).click();
+      await form.locator('.catalog-picker-selection').getByText(label, { exact: true }).waitFor();
       await form.getByLabel('Measure in').selectOption('units');
       await form.getByLabel('Portion quantity').fill('2');
       await form.getByRole('button', { name: 'Add food' }).click();
@@ -386,6 +417,15 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
     }
 
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    const mealRows = card.locator('.editor-rows');
+    assert.equal(await mealRows.locator('small').count(), 0);
+    await page.setViewportSize({ width: 390, height: 240 });
+    assert.ok(await mealRows.evaluate((list) => {
+      list.scrollTop = list.scrollHeight;
+      const scrolled = list.scrollTop > 0;
+      list.scrollTop = 0;
+      return scrolled && getComputedStyle(list).scrollbarWidth === 'thin';
+    }));
     await page.setViewportSize({ width: 1100, height: 900 });
     const list = await card.locator('.editor-list').boundingBox();
     const fields = await form.boundingBox();
@@ -394,7 +434,7 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
     const savedRecipeMeal = (await storedMeals()).find(({ details }) => details.source.id === recipeId);
     await card.locator('li').getByText(recipeName, { exact: true }).click();
     assert.equal(await form.locator('select[name=source]').inputValue(), 'recipe');
-    assert.equal(await form.locator('select[name=catalog_id]').inputValue(), recipeId);
+    await form.locator('.catalog-picker-selection').getByText(recipeName, { exact: true }).waitFor();
     assert.equal(await form.getByLabel('Measure in').inputValue(), 'units');
     assert.equal(await form.getByLabel('Portion quantity').inputValue(), '2');
     await form.getByRole('button', { name: 'Save', exact: true }).click();
@@ -411,8 +451,26 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
 
     await card.locator('li').getByText(productName, { exact: true }).click();
     assert.equal(await form.locator('select[name=source]').inputValue(), 'product');
-    assert.equal(await form.locator('select[name=catalog_id]').inputValue(), productId);
+    await form.locator('.catalog-picker-selection').getByText(productName, { exact: true }).waitFor();
     assert.equal(await form.getByLabel('Portion quantity').inputValue(), '2');
+    const productSearch = form.getByLabel('Search products');
+    await productSearch.waitFor({ state: 'hidden' });
+    assert.equal(await productSearch.isDisabled(), true);
+    await form.getByRole('button', { name: 'Clear selection: ' + productName }).press('Enter');
+    await productSearch.waitFor();
+    await page.waitForFunction(() => document.activeElement?.matches('.catalog-picker input[type=search]'));
+    assert.equal(await productSearch.inputValue(), '');
+    assert.equal(await form.getByLabel('Portion quantity').isVisible(), false);
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByText('Select an item from the catalog.').waitFor();
+    await productSearch.fill(productName);
+    const productResult = form.locator('.catalog-picker .editor-rows').getByRole('button', { name: new RegExp(productName) });
+    await productResult.waitFor();
+    await productSearch.press('Enter');
+    assert.equal(await productResult.evaluate((result) => document.activeElement === result), true);
+    await page.keyboard.press('Enter');
+    await form.getByRole('button', { name: 'Clear selection: ' + productName }).waitFor();
+    assert.equal((await storedMeals()).filter(({ details }) => details.source.id === productId).length, 1);
 
     await card.getByRole('button', { name: new RegExp('^' + manualName) }).click();
     assert.equal(await card.locator('.row-select[aria-pressed=true] strong').textContent(), manualName);
@@ -426,6 +484,15 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
     const calories = parseFloat((await calorieBar.locator('.daily-actual').textContent()).replaceAll(',', ''));
     assert.ok(calories >= 194);
     assert.equal(await page.locator('.daily-bar').count(), 4);
+    const portion = page.locator('.meal-list li').filter({ hasText: manualName });
+    assert.deepEqual(await portion.locator('.nutrient-summary-context, .nutrient-value .visually-hidden').allTextContents(),
+      ['120 g', '100 kcal', '5 g protein', '2 g fat', '15 g carbs']);
+    assert.deepEqual(await portion.locator('.nutrient-mark').allTextContents(), ['⚡︎', 'P', 'F', 'C']);
+    assert.deepEqual(await portion.locator('.nutrient-amount').allTextContents(), ['100', '5 g', '2 g', '15 g']);
+    const fillColors = await page.locator('.daily-fill').evaluateAll((bars) => bars.map((bar) => getComputedStyle(bar).backgroundColor));
+    assert.equal(new Set(fillColors).size, 4);
+    assert.ok(await calorieBar.locator('.daily-fill').evaluate((bar) => getComputedStyle(bar).backgroundImage.startsWith('linear-gradient')));
+    assert.deepEqual(await portion.locator('[data-nutrient]').evaluateAll((values) => values.map((value) => getComputedStyle(value).color)), fillColors);
     originalGoals = await (await page.request.get('/api/nutrition/goals')).json();
     await submenu.getByRole('link', { name: 'Settings' }).click();
     const goals = page.getByRole('region', { name: 'Nutrition goals' });
@@ -434,13 +501,27 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
     await goals.getByText('Goals saved.', { exact: true }).waitFor();
     await page.goto('/nutrition?day=' + mealDay);
     await calorieBar.getByText('−100 kcal below', { exact: true }).waitFor();
-    await calorieBar.locator('.daily-marker').waitFor();
+    assert.equal(await calorieBar.locator('.daily-marker').count(), 0);
+    const filledRatio = () => calorieBar.locator('.daily-fill').evaluate((fill) =>
+      fill.getBoundingClientRect().height / fill.parentElement.getBoundingClientRect().height);
+    assert.ok(Math.abs(await filledRatio() - calories / (calories + 100)) < 0.01);
+    await calorieBar.locator('.daily-excess').waitFor({ state: 'hidden' });
     await page.reload();
     await calorieBar.getByText('−100 kcal below', { exact: true }).waitFor();
     const lowerGoal = await page.request.patch('/api/nutrition/goals', { headers, data: { calories: calories - 100 } });
     assert.ok(lowerGoal.ok(), await lowerGoal.text());
     await page.reload();
     await calorieBar.getByText('+100 kcal over', { exact: true }).waitFor();
+    assert.equal(await filledRatio(), 1);
+    await calorieBar.locator('.daily-excess').waitFor();
+    const clearGoal = await page.request.patch('/api/nutrition/goals', { headers, data: { calories: null } });
+    assert.ok(clearGoal.ok(), await clearGoal.text());
+    await page.reload();
+    await calorieBar.getByText('No goal', { exact: true }).waitFor();
+    assert.equal(parseFloat((await calorieBar.locator('.daily-actual').textContent()).replaceAll(',', '')), calories);
+    assert.equal(await calorieBar.locator('.daily-track').evaluate((track) => getComputedStyle(track).borderTopStyle), 'dashed');
+    assert.equal(await calorieBar.locator('.daily-delta').isVisible(), false);
+    assert.equal(await page.getByRole('link', { name: 'Set nutrition goals' }).getAttribute('href'), '/nutrition/settings');
     assert.deepEqual(errors, []);
   } finally {
     if (originalGoals) {
@@ -498,6 +579,9 @@ test('jobs UI edits a profile and reviews vacancies on a narrow screen', { timeo
   assert.ok(added.ok(), await added.text());
 
   await page.getByRole('link', { name: 'Vacancies', exact: true }).click();
+  const filters = page.getByRole('form', { name: 'Filter vacancies' });
+  assert.equal(await filters.getByLabel('Sort by').isVisible(), false);
+  await filters.getByText('Filters and sorting').click();
   await page.getByLabel('Sort by').selectOption('title');
   await page.waitForFunction(() => document.querySelector('.job-table tbody tr')?.textContent.includes('Desktop technician'));
   const vacancyLink = page.getByRole('link', { name: entry.title });
@@ -556,6 +640,7 @@ test('jobs UI edits a profile and reviews vacancies on a narrow screen', { timeo
   await page.reload();
   await status.waitFor();
   assert.equal(await status.inputValue(), 'applied');
+  await filters.getByText('Filters and sorting').click();
   await page.getByLabel('Status', { exact: true }).selectOption('applied');
   await page.getByRole('link', { name: 'Desktop technician' }).waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: 'Remove', exact: true }).click();

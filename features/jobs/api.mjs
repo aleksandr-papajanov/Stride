@@ -1,12 +1,19 @@
 import { allowMethods, featureApi, readId, readJson } from '../../platform/api.mjs';
 import { headers, json } from '../../platform/http.mjs';
 import { requireRecord } from '../../platform/input.mjs';
-import { jobsApiPath, jobsDay, readProfile, readProfileChanges, readVacancies, readVacancyChanges, readVacancyQuery } from './contract.mjs';
+import { readFilter, readListQuery } from '../../platform/list-query.mjs';
+import { jobsApiPath, jobsDay, readProfile, readProfileChanges, readVacancies, readVacancy, readVacancyChanges, readVacancyQuery } from './contract.mjs';
 
 export const jobsApi = featureApi(jobsApiPath)
   .all('/profiles', allowMethods('GET', 'POST'))
   .get('/profiles', async (c) => json(await c.var.db.jobs.profiles()))
   .post('/profiles', async (c) => json(await c.var.db.jobs.saveProfile(null, readProfile(await readJson(c))), 201))
+  .all('/profiles/list', allowMethods('GET'))
+  .get('/profiles/list', async (c) => {
+    const query = c.req.query();
+    const active = readFilter(query.active, ['true', 'false'], 'profile activity filter');
+    return json(await c.var.db.jobs.profilePage({ ...readListQuery(query), active }));
+  })
   .all('/profiles/:id', allowMethods('GET', 'PUT', 'PATCH', 'DELETE'))
   .get('/profiles/:id', async (c) => json(requireRecord(await c.var.db.jobs.profile(readId(c)))))
   .put('/profiles/:id', async (c) => {
@@ -34,9 +41,14 @@ export const jobsApi = featureApi(jobsApiPath)
   .all('/vacancies/:id', allowMethods('GET', 'PATCH', 'DELETE'))
   .get('/vacancies/:id', async (c) => json(requireRecord(await c.var.db.jobs.vacancy(readId(c)))))
   .patch('/vacancies/:id', async (c) => {
+    const id = readId(c);
+    const { jobs } = c.var.db;
     const today = jobsDay();
-    const changes = readVacancyChanges(await readJson(c), today);
-    return json(requireRecord(await c.var.db.jobs.patchVacancy(readId(c), changes, today)));
+    const { progress, details } = readVacancyChanges(await readJson(c), today);
+    if (!Object.keys(details).length) return json(requireRecord(await jobs.patchVacancy(id, progress, today)));
+    const previous = requireRecord(await jobs.vacancy(id));
+    const vacancy = readVacancy({ ...previous, ...details });
+    return json(await jobs.editVacancy(id, vacancy, previous, progress, today));
   })
   .delete('/vacancies/:id', async (c) => {
     await c.var.db.jobs.remove(readId(c));

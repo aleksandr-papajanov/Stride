@@ -2,6 +2,8 @@
 
 На `/nutrition` отображаются дневник и календарь, а на `/nutrition/edit` можно учесть произвольную порцию, продукт или рецепт. Формы на сводке используют то же API. Разделы `/nutrition/products` и `/nutrition/recipes` позволяют создавать, изменять и удалять продукты и рецепты. Каталоги и порции принадлежат текущему аккаунту.
 
+Форма порции и редактор ингредиентов используют общий поиск по каталогу. Поиск по началу слов в названии работает без учёта регистра и возвращает до 12 совпадений. При открытии сохранённой порции редактор загружает только связанный продукт или рецепт.
+
 ## Единицы и расчёт
 
 - Граммы остаются основной единицей расчёта. У продукта можно задать одну дополнительную единицу, например `unit: { "label": "piece", "grams": 55 }`. Для рецепта единица рассчитывается из `yield_grams`, `yield_units` и `unit_label`. При обновлении `unit: null` у продукта или `yield_units: null` у рецепта удаляет дополнительную единицу.
@@ -21,7 +23,11 @@
 | --- | --- |
 | `/api/nutrition/products` | `GET` список, `POST` добавить, `GET/PUT/DELETE /{id}` получить, обновить или удалить |
 | `/api/nutrition/recipes` | `GET` список, `POST` добавить, `GET/PUT/DELETE /{id}` получить, обновить или удалить |
+| `/api/nutrition/products/search?q=…`, `/api/nutrition/recipes/search?q=…` | `GET` поиск по названию в каталоге текущего аккаунта. Возвращает данные, нужные для выбора и расчёта порции |
+| `/api/nutrition/products/list`, `/api/nutrition/recipes/list` | `GET` страницы кратких данных с поиском и фильтрами каталога |
 | `/api/nutrition` | Порции и итоги за период |
+| `/api/nutrition/list` | `GET` страницы порций с поиском и фильтрами по источнику и дате |
+| `/api/nutrition/{id}` | `PATCH` переносит порцию на указанную дату `day`, сохраняя снимок данных |
 | `/api/nutrition/goals` | `GET` возвращает цели аккаунта, `PATCH` обновляет переданные поля |
 
 Цели доступны в **Nutrition → Settings → Nutrition goals**. Поля совпадают с полями КБЖУ. Значение `null` удаляет одну цель, пропущенные поля сохраняются.
@@ -37,6 +43,6 @@
 
 `nutrition_get_goals` читает цели аккаунта. `nutrition_update_goals` обновляет их по тому же контракту, что и HTTP `PATCH`.
 
-Инструменты `nutrition_list_meals`, `nutrition_get_meal`, `nutrition_add_meals`, `nutrition_update_meal` и `nutrition_delete_meal` управляют порциями. Пакетное добавление поддерживает одну позицию.
+Инструменты `nutrition_list_meals`, `nutrition_get_meal`, `nutrition_add_meals`, `nutrition_update_meal`, `nutrition_move_meal` и `nutrition_delete_meal` управляют порциями. Пакетное добавление принимает от 1 до 20 позиций. Для изменения только даты используй `nutrition_move_meal`, чтобы сохранить состав, вес и источник порции.
 
 [Инструменты каталогов](../../features/nutrition/catalog/mcp.mjs) включают `nutrition_list_products` и `nutrition_list_recipes`, а также операции `nutrition_get_*`, `nutrition_add_*`, `nutrition_update_*` и `nutrition_delete_*` для `product` и `recipe`. Для обновления передаются `id` и полный объект `data`. Используй отметку `verified` для состава, который пользователь подтвердил или для которого дал проверяемый источник.

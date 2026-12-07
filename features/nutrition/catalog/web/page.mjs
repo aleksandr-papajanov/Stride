@@ -1,12 +1,14 @@
 import { readFile } from 'node:fs/promises';
 import { renderTemplate } from '../../../../platform/web/assets.mjs';
 import { renderBackControl } from '../../../../platform/web/components/back-control.mjs';
-import { renderEditorList, renderEditorRows } from '../../../../platform/web/components/editor-list.mjs';
+import { renderCatalogPicker } from '../../../../platform/web/components/catalog-picker.mjs';
+import { renderEditorList } from '../../../../platform/web/components/editor-list.mjs';
+import { renderNutrientSummary } from '../../../../platform/web/components/nutrient-summary.mjs';
 import { gramsLimit, per100Limits } from '../../contract.mjs';
 import { unitLabelLimit } from '../../units.mjs';
 import { catalogNameLimit, productReferenceLimit, recipeInstructionsLimit } from '../contract.mjs';
 
-function catalogPage({ catalog, title, formFile, listTitle, addLabel, newItem, draft, editItem, rowDetails, deleteItem }) {
+function catalogPage({ catalog, title, formFile, listTitle, addLabel, newItem, draft, editItem, nutrients, deleteItem }) {
   return {
     path: '/nutrition/' + catalog,
     section: '/nutrition',
@@ -28,7 +30,7 @@ function catalogPage({ catalog, title, formFile, listTitle, addLabel, newItem, d
           empty: { show: 'loaded && !' + catalog + '.length', text: 'The list is empty.' },
           rows: {
             each: 'row in ' + catalog, key: 'row.id', selected: draft + '.id === row.id', disabled: 'busy',
-            select: editItem + '(row)', label: 'row.name', details: rowDetails,
+            select: editItem + '(row)', label: 'row.name', metadata: renderNutrientSummary(nutrients),
             remove: { label: 'deleteLabel(row)', action: deleteItem + '(row)' },
           },
         }),
@@ -46,10 +48,7 @@ function catalogPage({ catalog, title, formFile, listTitle, addLabel, newItem, d
               remove: { label: 'ingredientDeleteLabel(item)', action: 'removeIngredient(item.key)' },
             },
           }),
-          productPicker: renderEditorRows({
-            each: 'product in matchingProducts', key: 'product.id', selected: 'ingredientDraft.product_id === product.id',
-            select: 'chooseProduct(product)', label: 'product.name', className: 'product-picker',
-          }),
+          productPicker: renderCatalogPicker(catalogNameLimit),
         }) : '',
       });
     },
@@ -59,11 +58,13 @@ function catalogPage({ catalog, title, formFile, listTitle, addLabel, newItem, d
 export const productsPage = catalogPage({
   catalog: 'products', title: 'Products', listTitle: 'Product list',
   draft: 'product', addLabel: 'New product', newItem: 'newProduct', editItem: 'editProduct', deleteItem: 'deleteProduct',
-  formFile: 'product-form.html', rowDetails: 'productLabel(row)',
+  formFile: 'product-form.html',
+  nutrients: { context: "'Per 100 g'", values: 'nutrientLabels(row.per100)', verified: 'row.verified' },
 });
 
 export const recipesPage = catalogPage({
   catalog: 'recipes', title: 'Recipes', listTitle: 'Recipe list',
   draft: 'recipe', addLabel: 'New recipe', newItem: 'newRecipe', editItem: 'editRecipe', deleteItem: 'deleteRecipe',
-  formFile: 'recipe-form.html', rowDetails: 'recipeLabel(row)',
+  formFile: 'recipe-form.html',
+  nutrients: { context: 'recipeWeight(row)', values: 'nutrientLabels(row.nutrition)' },
 });

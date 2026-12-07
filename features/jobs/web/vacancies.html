@@ -1,37 +1,7 @@
 <main x-data="jobVacancies">
   <h1>Found vacancies</h1>
   <section class="diary-list" aria-label="Vacancies">
-    <form class="form-controls filter-grid job-filters" @submit.prevent="applyFilters">
-      <label>Search <input type="search" x-model="query.q" maxlength="120" placeholder="Job or employer"></label>
-      <label>Profile
-        <select x-model="query.profile_id" @change="applyFilters">
-          <option value="">All profiles</option>
-          <template x-for="profile in profiles" :key="profile.id">
-            <option :value="profile.id" x-text="profile.name"></option>
-          </template>
-        </select>
-      </label>
-      <label>Status
-        <select aria-label="Status" x-model="query.status" @change="applyFilters"><option value="">All statuses</option>{{statuses}}</select>
-      </label>
-      <label>Added since
-        <span class="date-control" data-empty="true" :data-empty="!query.from">
-          <input type="date" x-model="query.from" @change="applyFilters">
-          <span class="date-control-hint" aria-hidden="true">Any date</span>
-        </span>
-      </label>
-      <label>Sort by
-        <select x-model="query.sort" @change="applyFilters">
-          <option value="recent">Newest added</option>
-          <option value="oldest">Oldest added</option>
-          <option value="title">Job title</option>
-          <option value="employer">Employer</option>
-          <option value="location">Location</option>
-          <option value="status">Status</option>
-        </select>
-      </label>
-      <button class="button" type="submit">Search</button>
-    </form>
+    {{filters}}
     <div class="load-feedback">
       <p class="page-status" role="alert" x-text="error"></p>
       <p class="page-status" role="status" x-text="message"></p>

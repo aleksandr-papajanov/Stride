@@ -11,6 +11,7 @@ const path = '/workouts';
 export const workoutsPage = {
   path,
   title: 'Workouts',
+  submenuTitle: 'Diary',
   async renderPage() {
     const [page, calendar] = await Promise.all([read('diary.html'), renderCalendar('Workout calendar')]);
     return renderTemplate(page, { api: workoutsApiPath, kind: workoutKind, calendar });

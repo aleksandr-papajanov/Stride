@@ -13,12 +13,16 @@
 | Запрос | Действие |
 | --- | --- |
 | `GET /api/workouts/view?from=YYYY-MM-DD&to=YYYY-MM-DD` | Получить планы и результаты за 1–31 день включительно |
+| `GET /api/workouts/list` | Получить страницу тренировок с поиском, фильтрами дат и статуса |
 | `GET /api/workouts/{day}` | Получить поля `plan` и `result`, пустая часть возвращается как `null` |
+| `PATCH /api/workouts/{day}` | Перенести план и результат на дату `to`. Занятая дата возвращает HTTP 409 |
 | `PUT /api/workouts/{day}/plan` | Заменить план одной даты |
 | `PUT /api/workouts/{day}/result` | Заменить результат одной даты |
 | `PATCH /api/workouts/{day}/result/exercises/{id}` | Отметить незаписанное упражнение как выполненное (`completed`) или пропущенное (`skipped`) |
 | `DELETE /api/workouts/{day}` | Удалить план и результат |
 | `GET /api/workouts/exercises` | Прочитать каталог |
+| `GET /api/workouts/exercises/list` | Получить страницу каталога с поиском и фильтром формата |
+| `GET /api/workouts/exercises/{id}` | Прочитать упражнение |
 | `POST /api/workouts/exercises` | Добавить упражнение с `name` и необязательным `format` |
 | `PUT /api/workouts/exercises/{id}` | Сохранить название и при необходимости изменить формат |
 | `DELETE /api/workouts/exercises/{id}` | Удалить упражнение из каталога |
@@ -37,9 +41,10 @@
 
 ## MCP
 
-- `workouts_list_exercises`, `workouts_add_exercise`, `workouts_update_exercise`, `workouts_delete_exercise` управляют каталогом.
-- `workouts_get_day` читает план и факт за дату, а `workouts_list_days` читает их за период.
+- `workouts_list_exercises`, `workouts_get_exercise`, `workouts_add_exercise`, `workouts_update_exercise` и `workouts_delete_exercise` управляют каталогом.
+- `workouts_get_day` читает план и факт за дату, а `workouts_list_days` возвращает страницы с поиском по упражнениям и заметкам и фильтрами по датам и статусу.
 - `workouts_set_plan` и `workouts_set_result` принимают тот же объект, что HTTP, с дополнительным полем `day`. `workouts_delete_day` удаляет обе части дня.
 - `workouts_mark_exercise` принимает `day`, `exercise_id` и `outcome`. При выполнении инструмент копирует подходы этого упражнения из плана. Уже сохранённый результат упражнения можно изменить через `workouts_set_result`.
+- `workouts_move_day` принимает исходную дату `day` и целевую `to`. Обе части дня переносятся одним обновлением.
 
 Общая сводка учитывает выполненные и частично выполненные тренировки. Редактирование тренировки открывается по ссылке на её день.

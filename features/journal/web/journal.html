@@ -1,41 +1,6 @@
 <section class="chart-panel overview-journal" x-data="agentJournal" aria-labelledby="overview-journal">
   <h2 id="overview-journal">Agent journal</h2>
-  <form class="form-controls journal-filters" aria-label="Filter agent journal" @submit.prevent="applyFilters">
-    <div class="journal-search">
-      <label>Search journal
-        <input type="search" x-model="filters.q" maxlength="{{queryLimit}}" placeholder="Title or summary" :disabled="busy">
-      </label>
-      <div class="form-actions">
-        <button class="button" type="submit" :disabled="busy">Search</button>
-        <button class="text-button" type="button" :disabled="clearDisabled" @click="clearFilters">Clear filters</button>
-      </div>
-    </div>
-    <details>
-      <summary>Filters and sorting</summary>
-      <div class="filter-grid journal-filter-fields">
-        <label>Status
-          <select x-model="filters.status" @change="applyFilters" :disabled="busy">
-            <option value="">All statuses</option>{{statusOptions}}
-          </select>
-        </label>
-        <label>Sort by
-          <select x-model="filters.sort" @change="applyFilters" :disabled="busy">{{sortOptions}}</select>
-        </label>
-        <label>From
-          <span class="date-control" data-empty="true" :data-empty="!filters.from">
-            <input type="date" x-model="filters.from" @change="applyFilters" :disabled="busy">
-            <span class="date-control-hint" aria-hidden="true">Any date</span>
-          </span>
-        </label>
-        <label>Through
-          <span class="date-control" data-empty="true" :data-empty="!filters.to">
-            <input type="date" x-model="filters.to" @change="applyFilters" :disabled="busy">
-            <span class="date-control-hint" aria-hidden="true">Any date</span>
-          </span>
-        </label>
-      </div>
-    </details>
-  </form>
+  {{filters}}
   <p class="journal-status page-status" role="status" x-text="message"></p>
   <div class="load-slot" data-loading="true" :data-loading="!loaded && (busy || !message)" :aria-busy="busy">
     <p class="overview-meta" x-cloak x-show="empty" x-text="emptyLabel"></p>

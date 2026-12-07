@@ -1,0 +1,20 @@
+<label>Status
+  <select x-model="filters.status" @change="applyFilters" :disabled="busy">
+    <option value="">All statuses</option>{{statusOptions}}
+  </select>
+</label>
+<label>Sort by
+  <select x-model="filters.sort" @change="applyFilters" :disabled="busy">{{sortOptions}}</select>
+</label>
+<label>From
+  <span class="date-control" data-empty="true" :data-empty="!filters.from">
+    <input type="date" x-model="filters.from" @change="applyFilters" :disabled="busy">
+    <span class="date-control-hint" aria-hidden="true">Any date</span>
+  </span>
+</label>
+<label>Through
+  <span class="date-control" data-empty="true" :data-empty="!filters.to">
+    <input type="date" x-model="filters.to" @change="applyFilters" :disabled="busy">
+    <span class="date-control-hint" aria-hidden="true">Any date</span>
+  </span>
+</label>

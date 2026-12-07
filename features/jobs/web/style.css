@@ -1,7 +1,3 @@
-.job-filters {
-  margin-bottom: var(--space-4);
-}
-
 .jobs-table-slot { --slot-size: 12rem; }
 .job-table { width: 100%; border-collapse: collapse; text-align: start; }
 .job-table :is(th, td) {

@@ -1,7 +1,12 @@
 import { nutrientKeys } from '../nutrients.mjs';
 
 const number = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
-const units = ['kcal', 'g protein', 'g fat', 'g carbs'];
+export const nutrientDisplay = [
+  { key: 'calories', label: 'Calories', unit: 'kcal', portionUnit: 'kcal', mark: '⚡︎' },
+  { key: 'protein_g', label: 'Protein', unit: 'g', portionUnit: 'g protein', mark: 'P' },
+  { key: 'fat_g', label: 'Fat', unit: 'g', portionUnit: 'g fat', mark: 'F' },
+  { key: 'carbs_g', label: 'Carbs', unit: 'g', portionUnit: 'g carbs', mark: 'C' },
+];
 
 export function blankNutrients() {
   return Object.fromEntries(nutrientKeys.map((key) => [key, '']));
@@ -20,9 +25,18 @@ export function valuesOf(input) {
 }
 
 export function nutrientsLabel(values) {
-  return nutrientKeys.map((key, index) => number.format(values[key]) + ' ' + units[index]).join(' · ');
+  return nutrientLabels(values).map(({ label }) => label).join(' · ');
 }
 
+export function nutrientLabels(values) {
+  return nutrientDisplay.map(({ key, unit, portionUnit, mark }) => {
+    const amount = number.format(values[key]);
+    return {
+      key, mark, label: amount + ' ' + portionUnit,
+      compactValue: unit === 'kcal' ? amount : amount + ' ' + unit,
+    };
+  });
+}
 export function formatNumber(value) {
   return number.format(value);
 }

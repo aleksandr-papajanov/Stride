@@ -41,10 +41,6 @@
   font-variant-numeric: tabular-nums;
 }
 .overview-journal { margin-top: var(--section-gap); }
-.journal-filters { margin-bottom: var(--space-4); }
-.journal-filters summary { color: var(--color-secondary); font-size: var(--text-label); cursor: pointer; }
-.journal-search { display: grid; align-items: end; gap: var(--space-3); }
-.journal-filter-fields { gap: var(--space-3); margin-top: var(--space-3); }
 .journal-status:empty { margin: 0; }
 .journal-entries { margin: 0; }
 .journal-entries:empty { display: none; }
@@ -63,5 +59,4 @@
   .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .overview-job-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .journal-entries li { grid-template-columns: minmax(0, 1fr) max-content; }
-  .journal-search { grid-template-columns: minmax(0, 1fr) auto; }
 }
