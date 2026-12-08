@@ -7,14 +7,21 @@ import { durationLimits, exerciseFormats, exerciseNameLimit, noteLimit, workoutK
 
 const read = (file) => readFile(new URL(file, import.meta.url), 'utf8');
 const path = '/workouts';
+const reorderHandle = await readFile(new URL('../../../platform/web/components/reorder-handle.html', import.meta.url), 'utf8');
 
 export const workoutsPage = {
   path,
   title: 'Workouts',
   submenuTitle: 'Diary',
   async renderPage() {
-    const [page, calendar] = await Promise.all([read('diary.html'), renderCalendar('Workout calendar')]);
-    return renderTemplate(page, { api: workoutsApiPath, kind: workoutKind, calendar });
+    const [page, calendar, cards] = await Promise.all([
+      read('diary.html'), renderCalendar('Workout calendar'), read('exercise-cards.html'),
+    ]);
+    return renderTemplate(page, {
+      api: workoutsApiPath, kind: workoutKind, calendar,
+      planCards: renderTemplate(cards, { rows: 'planRows', handle: renderTemplate(reorderHandle, { show: 'pendingExercises.length > 1' }) }),
+      resultCards: renderTemplate(cards, { rows: 'resultRows', handle: renderTemplate(reorderHandle, { show: 'resultCount > 1' }) }),
+    });
   },
 };
 
@@ -27,12 +34,14 @@ export const workoutEditPage = {
     return renderTemplate(page, {
       backControl: renderBackControl('Back to workouts', { href: path, binding: 'backHref' }),
       exerciseList: renderEditorList({
-        id: 'selected-exercises', title: 'Exercises', beforeRows, show: '!skippedWorkout',
+        id: 'selected-exercises', title: 'Exercises', beforeRows, show: '!skipWorkout',
         rows: {
           each: 'exercise in draft.exercises', key: 'exercise.exercise_id',
           selected: 'selectedId === exercise.exercise_id', disabled: 'busy',
           select: 'selectExercise(exercise.exercise_id)', label: 'exercise.name', details: 'exerciseLabel(exercise)',
-          remove: { label: 'removeExerciseLabel(exercise)', action: 'removeExercise(exercise.exercise_id)', show: 'showRemove(exercise)' },
+          sortKey: 'canReorder ? exercise.exercise_id : null',
+          handle: renderTemplate(reorderHandle, { show: 'canReorder' }),
+          remove: { label: 'removeExerciseLabel(exercise)', action: 'removeExercise(exercise.exercise_id)' },
         },
       }),
       durationMax: durationLimits.max, noteLimit,

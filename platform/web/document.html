@@ -11,13 +11,22 @@
   <link rel="preload" href="/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/instrument-serif-latin.woff2" as="font" type="font/woff2" crossorigin>
   <title>{{brand}} · {{title}}</title>
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
   <header class="site-header">
     <div class="header-content">
-      <a class="brand" href="/" aria-label="Stride overview"><span aria-hidden="true">▰</span> {{brand}}</a>
+      <div class="header-brand">
+        <a class="brand" href="/" aria-label="Stride overview"><span aria-hidden="true">▰</span> {{brand}}</a>
+        <button class="button header-action" type="button" id="reload-page" aria-label="Reload page" title="Reload page">
+          <span aria-hidden="true">↻</span>
+        </button>
+        <button class="button header-action" type="button" id="toggle-theme" aria-label="Dark theme" aria-pressed="false" title="Switch to dark theme">
+          <span aria-hidden="true">◐</span>
+        </button>
+      </div>
       <nav class="primary-nav" aria-label="Main menu">{{navigation}}</nav>
     </div>
   </header>

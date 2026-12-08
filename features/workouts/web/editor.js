@@ -1,8 +1,9 @@
 import Alpine from '@alpinejs/csp';
 import { dateKey, dateObject, parseCalendarDay } from '../../../platform/calendar.mjs';
 import { jsonClient } from '../../../platform/client.mjs';
+import { nudgeListRow, startListDrag } from '../../../platform/web/components/reorder.js';
 import { defaultExerciseFormat, exerciseFormats, exerciseLimit, exerciseMetrics, setsLimit, statusLabels, workoutsApiPath } from '../contract.mjs';
-import { resultStatus, workoutExercises } from '../progress.mjs';
+import { reorderExercises, workoutExercises } from '../progress.mjs';
 import { setSummary } from './metrics.js';
 
 const request = jsonClient({ path: workoutsApiPath });
@@ -19,33 +20,44 @@ function setPayload(set, format) {
   ]));
 }
 
-function phaseDraft(phase) {
+function detailsDraft(details) {
   return {
-    duration_minutes: phase?.duration_minutes ?? '',
-    start_time: phase?.start_time ?? '',
-    notes: phase?.notes ?? '',
-    exercises: (phase?.exercises ?? []).map((item) => exerciseDraft(item, item.outcome ?? 'completed', false)),
+    duration_minutes: details?.duration_minutes ?? '',
+    start_time: details?.start_time ?? '',
+    notes: details?.notes ?? '',
   };
 }
 
-function exerciseDraft(item, outcome, planned) {
-  const format = item.format ?? defaultExerciseFormat;
+function phaseDraft(item = {}, fallback = defaultExerciseFormat) {
+  const format = item.format ?? fallback;
   return {
-    exercise_id: item.exercise_id, name: item.name, format, outcome, planned,
-    notes: outcome === 'pending' ? '' : item.notes,
-    sets: item.sets.map((set) => setDraft(format, set)),
+    format, notes: item.notes ?? '',
+    sets: (item.sets?.length ? item.sets : [{}]).map((set) => setDraft(format, set)),
   };
+}
+
+function exerciseDraft({ exercise_id, name, plan, result, format }) {
+  return {
+    exercise_id, name, format: format ?? defaultExerciseFormat,
+    plan: plan ? phaseDraft(plan) : result ? null : phaseDraft({}, format),
+    actual: result ? phaseDraft(result.outcome === 'skipped' && plan ? { ...plan, notes: result.notes } : result) : null,
+    hadPlan: Boolean(plan),
+    outcome: result?.outcome ?? 'pending',
+  };
+}
+
+function phasePayload(phase) {
+  return { format: phase.format, notes: phase.notes, sets: phase.sets.map((set) => setPayload(set, phase.format)) };
 }
 
 Alpine.data('workoutEditor', () => ({
   day: '',
-  part: 'plan',
   loaded: false,
   busy: false,
   message: '',
   catalog: [],
-  plan: null,
-  draft: phaseDraft(null),
+  details: detailsDraft(null),
+  draft: { exercises: [] },
   choice: '',
   selectedId: '',
   requestedExercise: '',
@@ -55,17 +67,8 @@ Alpine.data('workoutEditor', () => ({
     const params = new URLSearchParams(location.search);
     const day = params.get('day');
     this.day = parseCalendarDay(day) ? day : dateKey(new Date());
-    this.part = params.get('part') === 'result' ? 'result' : 'plan';
     this.requestedExercise = params.get('exercise') ?? '';
     this.load();
-  },
-
-  get recordingResult() {
-    return this.part === 'result';
-  },
-
-  get heading() {
-    return this.recordingResult ? 'Log workout' : 'Edit workout plan';
   },
 
   get dateLabel() {
@@ -74,10 +77,6 @@ Alpine.data('workoutEditor', () => ({
 
   get backHref() {
     return '/workouts?' + new URLSearchParams({ day: this.day });
-  },
-
-  get saveLabel() {
-    return this.recordingResult ? 'Save result' : 'Save plan';
   },
 
   get showRetry() {
@@ -89,20 +88,39 @@ Alpine.data('workoutEditor', () => ({
     return this.catalog.filter(({ id }) => !used.has(id));
   },
 
-  get selected() {
+  get selectedRow() {
     return this.draft.exercises.find(({ exercise_id }) => exercise_id === this.selectedId);
   },
 
-  get skippedWorkout() {
-    return this.recordingResult && this.skipWorkout;
+  get selected() {
+    const row = this.selectedRow;
+    return row?.outcome === 'pending' ? row.plan : row?.actual;
+  },
+
+  get canReorder() {
+    return this.draft.exercises.length > 1;
+  },
+
+  startReorder(event) {
+    startListDrag(event, (from, to) => this.reorder(from, to));
+  },
+
+  nudgeRow(event, direction) {
+    nudgeListRow(event, direction, (from, to) => this.reorder(from, to));
+  },
+
+  reorder(from, to) {
+    if (this.busy) return;
+    const movable = this.draft.exercises.map(({ exercise_id }) => exercise_id);
+    this.draft.exercises = reorderExercises(this.draft.exercises, movable, from, to);
   },
 
   get skippedExercise() {
-    return this.recordingResult && this.selected?.outcome === 'skipped';
+    return this.selectedRow?.outcome === 'skipped';
   },
 
   get showSelected() {
-    return !this.skippedWorkout && Boolean(this.selected);
+    return !this.skipWorkout && Boolean(this.selected);
   },
 
   get selectedMetrics() {
@@ -125,11 +143,10 @@ Alpine.data('workoutEditor', () => ({
     if (!this.canUseCatalogFormat) return;
     this.selected.sets = this.selected.sets.map((set) => setDraft(this.catalogFormat, set));
     this.selected.format = this.catalogFormat;
-    this.recordSelected();
   },
 
   get cannotAdd() {
-    return this.busy || !this.choice || this.draft.exercises.length >= exerciseLimit;
+    return this.busy || !this.choice || this.draft.exercises.length >= exerciseLimit * 2;
   },
 
   get cannotAddSet() {
@@ -141,7 +158,6 @@ Alpine.data('workoutEditor', () => ({
     try {
       const [session, catalog] = await Promise.all([request('/' + this.day), request('/exercises')]);
       this.catalog = catalog;
-      this.plan = session.plan;
       this.setDraft(session);
       this.loaded = true;
       this.message = '';
@@ -153,14 +169,9 @@ Alpine.data('workoutEditor', () => ({
   },
 
   setDraft(session) {
-    this.draft = phaseDraft(session[this.part]);
-    if (this.recordingResult) {
-      this.skipWorkout = session.result?.status === 'skipped' && !session.result.exercises.length && !this.requestedExercise;
-      this.draft.exercises = workoutExercises(session).map(({ plan, result }) => {
-        const exercise = result?.outcome === 'skipped' && plan ? { ...plan, notes: result.notes } : result ?? plan;
-        return exerciseDraft(exercise, result?.outcome ?? 'pending', Boolean(plan));
-      });
-    }
+    this.details = detailsDraft(session.details);
+    this.skipWorkout = session.result?.status === 'skipped' && !session.result.exercises.length && !this.requestedExercise;
+    this.draft.exercises = workoutExercises(session).map(exerciseDraft);
     this.selectedId = this.draft.exercises.some(({ exercise_id }) => exercise_id === this.requestedExercise)
       ? this.requestedExercise : this.draft.exercises[0]?.exercise_id ?? '';
   },
@@ -169,10 +180,7 @@ Alpine.data('workoutEditor', () => ({
     if (this.cannotAdd) return;
     const exercise = this.available.find(({ id }) => id === this.choice);
     if (!exercise) return;
-    const format = exercise.format ?? defaultExerciseFormat;
-    this.draft.exercises.push({
-      exercise_id: exercise.id, name: exercise.name, format, outcome: 'completed', sets: [setDraft(format)], notes: '',
-    });
+    this.draft.exercises.push(exerciseDraft({ ...exercise, exercise_id: exercise.id }));
     this.selectedId = exercise.id;
     this.choice = '';
   },
@@ -182,34 +190,32 @@ Alpine.data('workoutEditor', () => ({
   },
 
   removeExercise(id) {
-    const planned = this.plan?.exercises.find(({ exercise_id }) => exercise_id === id);
-    if (this.recordingResult && planned) {
-      this.draft.exercises = this.draft.exercises.map((exercise) => exercise.exercise_id === id
-        ? exerciseDraft(planned, 'pending', true) : exercise);
-      return;
-    }
     this.draft.exercises = this.draft.exercises.filter(({ exercise_id }) => exercise_id !== id);
     if (id === this.selectedId) this.selectedId = this.draft.exercises[0]?.exercise_id ?? '';
   },
 
   exerciseLabel(exercise) {
-    const sets = exercise.sets.length + (exercise.sets.length === 1 ? ' set' : ' sets');
-    if (!this.recordingResult) return sets;
-    if (this.recordingResult && exercise.outcome === 'skipped') return statusLabels.skipped;
-    return (statusLabels[exercise.outcome] ?? 'Not logged') + ' · ' + sets;
+    if (exercise.outcome === 'skipped') return statusLabels.skipped;
+    const phase = exercise.outcome === 'pending' ? exercise.plan : exercise.actual;
+    const count = phase.sets.length;
+    return (statusLabels[exercise.outcome] ?? 'Planned') + ' · ' + count + (count === 1 ? ' set' : ' sets');
   },
 
   removeExerciseLabel(exercise) {
-    if (this.recordingResult && exercise.planned) return 'Reset actual sets for ' + exercise.name;
     return 'Remove ' + exercise.name;
   },
 
-  showRemove(exercise) {
-    return !this.recordingResult || !exercise.planned || exercise.outcome !== 'pending';
-  },
-
-  recordSelected() {
-    if (this.recordingResult && this.selected?.outcome === 'pending') this.selected.outcome = 'completed';
+  changeOutcome(event) {
+    const row = this.selectedRow;
+    const outcome = event.target.value;
+    if (outcome === 'pending') row.plan ??= phaseDraft(row.actual ?? {}, row.format);
+    else {
+      const plan = row.plan;
+      if (plan && !row.hadPlan && !plan.notes.trim() && plan.sets.every((set) =>
+        exerciseMetrics(plan.format).every(({ key }) => set[key] === ''))) row.plan = null;
+      row.actual ??= phaseDraft(row.plan ? { ...row.plan, notes: '' } : {}, row.format);
+    }
+    row.outcome = outcome;
   },
 
   setLabel(index) {
@@ -217,10 +223,9 @@ Alpine.data('workoutEditor', () => ({
   },
 
   plannedSetLabel(index) {
-    if (!this.recordingResult) return '';
-    const exercise = this.plan?.exercises.find(({ exercise_id }) => exercise_id === this.selectedId);
-    const planned = exercise?.sets[index];
-    return planned ? 'Plan: ' + setSummary(planned, exercise.format) : '';
+    const row = this.selectedRow;
+    const planned = row?.outcome !== 'pending' && row?.plan?.sets[index];
+    return planned ? 'Plan: ' + setSummary(setPayload(planned, row.plan.format), row.plan.format) : '';
   },
 
   removeSetLabel(index) {
@@ -231,35 +236,35 @@ Alpine.data('workoutEditor', () => ({
     if (this.cannotAddSet) return;
     const last = this.selected.sets.at(-1);
     this.selected.sets.push(setDraft(this.selected.format, last));
-    this.recordSelected();
   },
 
   removeSet(key) {
     this.selected.sets = this.selected.sets.filter((set) => set.key !== key);
-    this.recordSelected();
   },
 
   payload() {
-    const { duration_minutes, start_time, notes, exercises } = this.draft;
-    const result = this.recordingResult;
-    if (this.skippedWorkout) return { status: 'skipped', notes, exercises: [] };
-    const data = {
+    const { duration_minutes, start_time, notes } = this.details;
+    const details = {
       duration_minutes: duration_minutes === '' ? null : Number(duration_minutes),
       start_time: start_time || null,
       notes,
-      exercises: exercises.filter(({ outcome }) => !result || outcome !== 'pending').map(({ exercise_id, outcome, notes, sets, format }) => ({
-        exercise_id, notes, format, ...result && { outcome },
-        sets: result && outcome === 'skipped' ? [] : sets.map((set) => setPayload(set, format)),
-      })),
     };
-    return result ? { ...data, status: resultStatus(this.plan, data.exercises, data) } : data;
+    return {
+      details,
+      skipped: this.skipWorkout,
+      exercises: this.draft.exercises.flatMap(({ exercise_id, outcome, plan, actual }) => {
+        const result = !this.skipWorkout && outcome !== 'pending'
+          ? { ...phasePayload(actual), outcome, ...(outcome === 'skipped' && { sets: [] }) } : null;
+        return plan || result ? [{ exercise_id, plan: plan ? phasePayload(plan) : null, result }] : [];
+      }),
+    };
   },
 
   async save() {
     if (this.busy || !this.loaded) return;
     this.busy = true;
     try {
-      await request('/' + this.day + '/' + this.part, 'PUT', this.payload());
+      await request('/' + this.day, 'PUT', this.payload());
       location.assign(this.backHref);
     } catch (error) {
       this.message = error.message;

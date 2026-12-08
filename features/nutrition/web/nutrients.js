@@ -1,11 +1,12 @@
 import { nutrientKeys } from '../nutrients.mjs';
 
 const number = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
+const wholeNumber = new Intl.NumberFormat('en', { maximumFractionDigits: 0 });
 export const nutrientDisplay = [
-  { key: 'calories', label: 'Calories', unit: 'kcal', portionUnit: 'kcal', mark: '⚡︎' },
-  { key: 'protein_g', label: 'Protein', unit: 'g', portionUnit: 'g protein', mark: 'P' },
-  { key: 'fat_g', label: 'Fat', unit: 'g', portionUnit: 'g fat', mark: 'F' },
-  { key: 'carbs_g', label: 'Carbs', unit: 'g', portionUnit: 'g carbs', mark: 'C' },
+  { key: 'calories', label: 'Calories', icon: 'bolt', unit: 'kcal', portionUnit: 'kcal' },
+  { key: 'protein_g', label: 'Protein', icon: 'fitness_center', unit: 'g', portionUnit: 'g protein' },
+  { key: 'fat_g', label: 'Fat', icon: 'water_drop', unit: 'g', portionUnit: 'g fat' },
+  { key: 'carbs_g', label: 'Carbs', icon: 'grain', unit: 'g', portionUnit: 'g carbs' },
 ];
 
 export function blankNutrients() {
@@ -29,16 +30,18 @@ export function nutrientsLabel(values) {
 }
 
 export function nutrientLabels(values) {
-  return nutrientDisplay.map(({ key, unit, portionUnit, mark }) => {
-    const amount = number.format(values[key]);
-    return {
-      key, mark, label: amount + ' ' + portionUnit,
-      compactValue: unit === 'kcal' ? amount : amount + ' ' + unit,
-    };
-  });
+  return nutrientDisplay.map(({ key, icon, portionUnit }) => ({
+    key, icon,
+    label: number.format(values[key]) + ' ' + portionUnit,
+    compactValue: formatWholeNumber(values[key]),
+  }));
 }
 export function formatNumber(value) {
   return number.format(value);
+}
+
+export function formatWholeNumber(value) {
+  return wholeNumber.format(value);
 }
 
 export function portionWeightLabel({ grams, units, unit }) {

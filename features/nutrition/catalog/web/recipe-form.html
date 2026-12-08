@@ -11,11 +11,7 @@
   <section class="ingredient-summary" aria-label="Recipe ingredients">
     <h3>Ingredients</h3>
     <p x-show="!recipe.ingredients.length">No ingredients yet.</p>
-    <ul>
-      <template x-for="item in recipe.ingredients" :key="item.key">
-        <li><span x-text="ingredientName(item)"></span><small x-text="ingredientWeight(item)"></small></li>
-      </template>
-    </ul>
+    {{ingredientSummary}}
     <button class="button" type="button" x-ref="editIngredients" :disabled="controlsDisabled" @click="openIngredients">Edit ingredients</button>
   </section>
   <div class="form-actions">

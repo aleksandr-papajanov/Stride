@@ -1,7 +1,7 @@
 <main class="workout-page" x-data="workoutEditor">
   {{backControl}}
   <div class="page-heading">
-    <div><h1 x-text="heading">Edit workout</h1><p class="date-line" x-text="dateLabel"></p></div>
+    <div><h1>Edit workout</h1><p class="date-line" x-text="dateLabel"></p></div>
   </div>
   <div class="load-feedback">
     <p class="page-status" role="status" x-ref="workoutStatus" tabindex="-1" x-text="message"></p>
@@ -9,29 +9,29 @@
   </div>
   <div class="load-slot workout-editor-slot" data-loading="true" :data-loading="!loaded && !showRetry" :aria-busy="busy">
     <form class="workout-form form-controls" aria-label="Workout" x-cloak x-show="loaded" @submit.prevent="save">
+      <section class="workout-editor-meta" aria-labelledby="workout-details-title">
+        <h2 id="workout-details-title">Workout details</h2>
+        <div class="nutrient-grid">
+          <label>Start time
+            <span class="date-control" data-empty="true" :data-empty="!details.start_time">
+              <input type="time" x-model="details.start_time" :disabled="busy">
+              <span class="date-control-hint" aria-hidden="true">Select time</span>
+            </span>
+          </label>
+          <label>Duration, min<input type="number" min="1" max="{{durationMax}}" step="1" x-model="details.duration_minutes" :disabled="busy"></label>
+        </div>
+        <label>Workout notes<textarea rows="2" maxlength="{{noteLimit}}" x-model="details.notes" :disabled="busy"></textarea></label>
+      </section>
+      <label class="inline-check workout-skip"><input type="checkbox" x-model="skipWorkout" :disabled="busy"> Skip whole workout</label>
       <div class="split-editor">
         {{exerciseList}}
         <div class="workout-details">
-          <section class="editor-form">
-            <h2>Workout details</h2>
-            <label class="inline-check" x-show="recordingResult"><input type="checkbox" x-model="skipWorkout" :disabled="busy || !recordingResult"> Skip whole workout</label>
-            <div class="nutrient-grid" x-show="!skippedWorkout">
-              <label>Start time
-                <span class="date-control" data-empty="true" :data-empty="!draft.start_time">
-                  <input type="time" x-model="draft.start_time" :disabled="busy || skippedWorkout">
-                  <span class="date-control-hint" aria-hidden="true">Select time</span>
-                </span>
-              </label>
-              <label>Duration, min<input type="number" min="1" max="{{durationMax}}" step="1" x-model="draft.duration_minutes" :disabled="busy || skippedWorkout"></label>
-            </div>
-            <label>Workout notes<textarea rows="2" maxlength="{{noteLimit}}" x-model="draft.notes" :disabled="busy"></textarea></label>
-          </section>
           <template x-if="showSelected">
             <section class="editor-form">
-              <h2 x-text="selected.name"></h2>
-              <label x-show="recordingResult">Exercise outcome
-                <select x-model="selected.outcome" :disabled="busy || !recordingResult">
-                  <option value="pending">Not logged</option>
+              <h2 x-text="selectedRow.name"></h2>
+              <label>Exercise status
+                <select :value="selectedRow.outcome" :disabled="busy" @change="changeOutcome">
+                  <option value="pending">Planned</option>
                   <option value="completed">Completed</option>
                   <option value="partial">Partially completed</option>
                   <option value="skipped">Skipped</option>
@@ -48,7 +48,7 @@
                     <template x-for="metric in selectedMetrics" :key="metric.key">
                       <label><span x-text="metric.label"></span>
                         <input type="number" :min="metric.min" :max="metric.max" :step="metric.step"
-                          :placeholder="metric.key === 'weight_kg' ? 'Bodyweight' : ''" x-model="set[metric.key]" @input="recordSelected">
+                          :placeholder="metric.key === 'weight_kg' ? 'Bodyweight' : ''" x-model="set[metric.key]">
                       </label>
                     </template>
                     <button class="icon-action" type="button" :aria-label="removeSetLabel(index)" @click="removeSet(set.key)">×</button>
@@ -61,7 +61,7 @@
           </template>
         </div>
       </div>
-      <button class="button button-primary diary-edit" type="submit" :disabled="busy" x-text="saveLabel">Save workout</button>
+      <button class="button button-primary diary-edit" type="submit" :disabled="busy">Save workout</button>
     </form>
   </div>
 </main>

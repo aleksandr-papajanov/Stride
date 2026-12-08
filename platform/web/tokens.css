@@ -20,6 +20,12 @@
   font-display: optional;
 }
 
+@font-face {
+  font-family: 'Material Symbols Rounded';
+  src: url('/fonts/material-symbols-rounded.woff2') format('woff2');
+  font-display: block;
+}
+
 :root {
   color-scheme: light;
 
@@ -34,11 +40,17 @@
   --color-accent-hover: #ad004a;
   --color-accent-soft: #fce7f0;
   --color-on-accent: #fff;
+  --color-action-hover: var(--color-accent-hover);
   --color-excess: #ad511d;
   --color-excess-fill: #e58b55;
   --color-danger: #9c2c3f;
   --color-danger-soft: #fce8ec;
+  --color-danger-fill: var(--color-danger);
   --color-backdrop: rgb(40 24 37 / .32);
+  --color-calories: #c53a80;
+  --color-protein: #4672ba;
+  --color-fat: #a9631c;
+  --color-carbs: #24806d;
 
   /* Typography */
   --font-ui: Manrope, system-ui, sans-serif;
@@ -89,3 +101,36 @@
   --focus-ring: var(--focus-width) solid var(--color-accent);
   --focus-offset: 3px;
 }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-canvas: #171219;
+  --color-surface: #211a23;
+  --color-surface-subtle: #302530;
+  --color-text: #f8eaf1;
+  --color-secondary: #d3becd;
+  --color-muted: #b7a1b3;
+  --color-accent: #d02e69;
+  --color-accent-hover: #ffa0ca;
+  --color-accent-soft: #462536;
+  --color-action-hover: #b91f56;
+  --color-danger: #ffa7b5;
+  --color-danger-soft: #49232d;
+  --color-danger-fill: #bc3655;
+  --color-backdrop: rgb(10 6 11 / .72);
+  --color-calories: #f28abb;
+  --color-protein: #9dbdf5;
+  --color-fat: #edb478;
+  --color-carbs: #8ad8bf;
+  --shadow-control: 0 1px 3px rgb(0 0 0 / .26);
+  --shadow-panel: 0 2px 6px rgb(0 0 0 / .16), 0 12px 32px rgb(0 0 0 / .22);
+  --shadow-accent: 0 4px 12px rgb(208 46 105 / .22);
+  --shadow-overlay: 0 16px 52px rgb(0 0 0 / .55);
+}
+
+/* Shared by the nutrition chart and summary badges. */
+[data-nutrient] { --nutrient-tint: color-mix(in srgb, var(--nutrient-color) 10%, var(--color-surface)); }
+[data-nutrient="calories"] { --nutrient-color: var(--color-calories); }
+[data-nutrient="protein_g"] { --nutrient-color: var(--color-protein); }
+[data-nutrient="fat_g"] { --nutrient-color: var(--color-fat); }
+[data-nutrient="carbs_g"] { --nutrient-color: var(--color-carbs); }

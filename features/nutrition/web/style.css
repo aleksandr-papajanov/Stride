@@ -1,67 +1,61 @@
 .diary-content { display: grid; gap: var(--section-gap); }
-.nutrition-chart-slot { --slot-size: calc(clamp(5rem, 12vw, 8rem) + 6.5rem); }
+.nutrition-chart-slot { --slot-size: 17rem; }
 .nutrition-entry-slot { margin-top: var(--space-3); }
 .nutrition-entry-heading { flex-wrap: nowrap; }
-@media (max-width: 30rem) {
-  .nutrition-chart-slot { --slot-size: calc(clamp(5rem, 12vw, 8rem) + 9rem); }
-}
-
 .daily-bars {
-  --nutrition-excess: #a52e38;
-  --nutrition-excess-stripe: #cf4852;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-2);
   margin: 0;
-  text-align: center;
 }
-.nutrition-page [data-nutrient="calories"] { --nutrient-color: #993559; }
-.nutrition-page [data-nutrient="protein_g"] { --nutrient-color: #405e8f; }
-.nutrition-page [data-nutrient="fat_g"] { --nutrient-color: #865d27; }
-.nutrition-page [data-nutrient="carbs_g"] { --nutrient-color: #386e5e; }
-.daily-bar dt { color: var(--nutrient-color); font-weight: var(--weight-semibold); font-size: var(--text-label); }
 .daily-bar dd { margin: 0; }
 .daily-track {
   position: relative;
-  width: min(60%, var(--space-12));
-  height: clamp(5rem, 12vw, 8rem);
-  margin: var(--space-3) auto;
-  border-radius: var(--radius-small);
+  block-size: 3.25rem;
+  border-radius: var(--radius-pill);
   overflow: hidden;
-  background: color-mix(in srgb, var(--nutrient-color) 10%, var(--color-surface));
+  background: color-mix(in srgb, var(--nutrient-tint) 55%, var(--color-surface));
+  background-image: linear-gradient(to right, transparent var(--goal-cutoff), var(--color-canvas) var(--goal-cutoff));
 }
 .daily-track.is-unset {
-  display: grid;
-  place-items: center;
   border: 1px dashed color-mix(in srgb, var(--color-muted) 50%, var(--color-surface));
   background: var(--color-surface-subtle);
 }
-.daily-track.is-unset::after {
-  content: '—';
-  color: var(--color-muted);
-  font-size: var(--text-meta);
-}
-.daily-fill, .daily-excess { position: absolute; inset-inline: 0; }
+.daily-fill, .daily-excess { position: absolute; inset-block: 0; }
 .daily-fill {
-  bottom: 0;
-  background-color: var(--nutrient-color);
-  background-image: linear-gradient(to top, var(--nutrient-color), color-mix(in srgb, var(--nutrient-color) 73%, white));
+  inset-inline-start: 0;
+  width: var(--progress);
+  background-color: var(--nutrient-tint);
+  background-image: linear-gradient(to right, var(--nutrient-tint), color-mix(in srgb, var(--nutrient-color) 30%, var(--color-surface)));
+  background-size: var(--goal-gradient-width) 100%;
+  background-repeat: no-repeat;
 }
 .daily-excess {
-  top: 0;
-  background: repeating-linear-gradient(135deg, var(--nutrition-excess-stripe) 0 3px, transparent 3px 6px);
+  inset-inline-start: var(--goal-cutoff);
+  background: linear-gradient(to right, #a51d27, #e00025);
 }
-.daily-actual, .daily-bar small { display: block; overflow-wrap: anywhere; }
-.daily-bar small { line-height: 1.25; margin-top: var(--space-1); }
-.daily-actual { color: var(--nutrient-color); font-size: var(--text-label); font-variant-numeric: tabular-nums; }
-.daily-delta.is-over { color: var(--nutrition-excess); }
+.daily-caption {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: .125rem;
+  color: var(--color-text);
+  font-size: var(--text-body);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.daily-caption-value { display: inline-flex; align-items: center; gap: var(--space-1); }
+.daily-caption[data-tone="inverse"] {
+  clip-path: inset(0 calc(100% - max(var(--goal-cutoff), var(--progress))) 0 var(--goal-cutoff));
+  color: var(--color-on-accent);
+}
+.daily-percent { font-size: var(--text-meta); font-weight: var(--weight-semibold); }
 .daily-goals-link { display: flex; justify-content: center; margin-top: var(--space-2); }
 
 .meal-list { margin-top: 0; }
-.meal-list li { justify-content: space-between; min-height: var(--action-size); padding-block: var(--space-3); }
-.entry-name .nutrient-summary { margin-top: var(--space-1); }
 
 #nutrition-goals form { margin-top: var(--space-5); }
-.ingredient-summary li { justify-content: space-between; }
 .ingredient-summary .button { margin-top: var(--space-3); }
 .ingredient-name-field { grid-column: 1 / -1; }

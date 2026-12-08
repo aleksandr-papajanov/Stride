@@ -1,0 +1,59 @@
+<div class="workout-exercise-list" x-show="{{rows}}.length">
+  <template x-for="row in {{rows}}" :key="row.cardKey">
+    <article class="workout-exercise" :aria-label="row.name" :data-sort-key="row.id">
+      {{handle}}
+      <details>
+        <summary class="workout-card-summary">
+          <span class="workout-card-title">
+            <strong x-text="row.name"></strong>
+            <small class="workout-card-subtitle" x-show="row.summary || row.label">
+              <span x-text="row.summary"></span>
+              <span x-show="row.summary && row.label" aria-hidden="true"> · </span>
+              <span x-text="row.label"></span>
+            </small>
+          </span>
+        </summary>
+        <div class="workout-card-details">
+          <table class="workout-set-table" x-show="row.sets.length" :aria-label="row.name">
+            <colgroup><col class="workout-set-index"></colgroup>
+            <template x-if="row.plannedFields.length"><colgroup :span="row.plannedFields.length"></colgroup></template>
+            <template x-if="row.actualFields.length"><colgroup :span="row.actualFields.length"></colgroup></template>
+            <thead>
+              <tr>
+                <th scope="col" rowspan="2">Set</th>
+                <template x-if="row.plannedFields.length"><th scope="colgroup" :colspan="row.plannedFields.length">Planned</th></template>
+                <template x-if="row.actualFields.length"><th scope="colgroup" :colspan="row.actualFields.length">Actual</th></template>
+              </tr>
+              <tr>
+                <template x-for="metric in row.plannedFields" :key="metric.key"><th scope="col" x-text="metric.header"></th></template>
+                <template x-for="metric in row.actualFields" :key="metric.key"><th scope="col" x-text="metric.header"></th></template>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-for="set in row.sets" :key="set.number">
+                <tr>
+                  <th scope="row" x-text="set.number"></th>
+                  <template x-for="cell in set.planned" :key="cell.key">
+                    <td><span x-text="cell.value"></span><small class="workout-pace" x-show="cell.pace" x-text="cell.pace"></small></td>
+                  </template>
+                  <template x-for="cell in set.actual" :key="cell.key">
+                    <td :class="{ 'workout-changed': cell.changed }"><span x-text="cell.value"></span><small class="workout-pace" x-show="cell.pace" x-text="cell.pace"></small></td>
+                  </template>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+          <p x-show="row.plannedNotes">Plan: <span x-text="row.plannedNotes"></span></p>
+          <p x-show="row.actualNotes">Actual: <span x-text="row.actualNotes"></span></p>
+          <div class="workout-card-actions">
+            <button class="text-button workout-done" type="button" x-show="row.canMark" :disabled="busy" :aria-label="row.doneLabel" @click="mark(row, 'completed')">
+              <span class="material-symbol" aria-hidden="true">check</span><span>Done</span>
+            </button>
+            <button class="text-button" type="button" x-show="row.canMark" :disabled="busy" :aria-label="row.skipLabel" @click="mark(row, 'skipped')">Skip</button>
+            <a class="text-button" :href="row.href" :aria-label="row.editLabel">Edit exercise</a>
+          </div>
+        </div>
+      </details>
+    </article>
+  </template>
+</div>

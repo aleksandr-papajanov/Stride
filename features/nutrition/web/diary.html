@@ -13,15 +13,23 @@
           <dl class="daily-bars" x-cloak x-show="chartReady">
             <template x-for="bar in dailyBars" :key="bar.key">
               <div class="daily-bar" :data-nutrient="bar.key">
-                <dt x-text="bar.label"></dt>
+                <dt class="visually-hidden" x-text="bar.label"></dt>
                 <dd>
-                  <div class="daily-track" :class="{ 'is-unset': !bar.hasGoal }" aria-hidden="true">
-                    <span class="daily-fill" :style="bar.fill"></span>
+                  <div class="daily-track" :class="{ 'is-unset': !bar.hasGoal }" :style="bar.track" :title="bar.actualDetail" aria-hidden="true">
+                    <span class="daily-fill"></span>
                     <span class="daily-excess" :style="bar.excess"></span>
+                    <template x-for="tone in ['plain', 'inverse']" :key="tone">
+                      <span class="daily-caption" :data-tone="tone">
+                        <span class="daily-caption-value">
+                          <strong class="daily-actual" x-text="bar.actualLabel"></strong>
+                          <span class="material-symbol" x-text="bar.icon"></span>
+                        </span>
+                        <span class="daily-percent" x-text="bar.hasGoal ? '(' + bar.percentage + ')' : '(—)'"></span>
+                      </span>
+                    </template>
                   </div>
-                  <strong class="daily-actual" x-text="bar.actualLabel"></strong>
-                  <small x-text="bar.goalLabel"></small>
-                  <small class="daily-delta" :class="{ 'is-over': bar.over }" x-show="bar.status" x-text="bar.status"></small>
+                  <strong class="visually-hidden" x-text="bar.actualDetail"></strong>
+                  <span class="visually-hidden" x-text="bar.hasGoal ? bar.progressLabel : (goalStatus ? 'Goal unavailable' : 'No goal')"></span>
                 </dd>
               </div>
             </template>
@@ -39,16 +47,7 @@
         </div>
         <div class="load-slot nutrition-entry-slot" data-loading="true" :data-loading="!loaded && !showRetry" :aria-busy="busy">
           <p x-cloak x-show="loaded && !dailyEntries.length">No entries yet.</p>
-          <ul class="meal-list" x-cloak x-show="loaded">
-            <template x-for="entry in dailyEntries" :key="entry.id">
-              <li>
-                <div class="entry-name">
-                  <strong x-text="entry.name"></strong>
-                  {{nutrientSummary}}
-                </div>
-              </li>
-            </template>
-          </ul>
+          {{mealRows}}
         </div>
       </section>
       <p role="status" x-cloak x-show="goalStatus" x-text="goalStatus"></p>

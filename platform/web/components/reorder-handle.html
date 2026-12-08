@@ -1,0 +1,5 @@
+<button class="reorder-handle icon-action" type="button" aria-label="Reorder exercise"
+  x-show="{{show}}" :disabled="busy" @pointerdown="startReorder($event)"
+  @keydown.up.prevent="nudgeRow($event, -1)" @keydown.down.prevent="nudgeRow($event, 1)">
+  <span aria-hidden="true"></span>
+</button>

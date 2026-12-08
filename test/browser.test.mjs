@@ -163,15 +163,38 @@ test('browser plans a workout next week and records a partial result with separa
     await page.goto('/workouts?day=2099-12-02');
     await page.getByRole('button', { name: 'Next week' }).click();
     assert.equal(new URL(page.url()).searchParams.get('day'), day);
-    await page.getByRole('link', { name: 'Plan workout' }).click();
+    await page.getByRole('link', { name: 'Add workout' }).click();
     const form = page.getByRole('form', { name: 'Workout' });
     const set = (index) => form.getByRole('group', { name: 'Set ' + index, exact: true });
     const pick = async (id) => {
       await form.getByLabel('Exercise from catalog').selectOption(id);
       await form.getByRole('button', { name: 'Add exercise' }).click();
     };
+    const drag = async (source, target, touch = false) => {
+      await source.scrollIntoViewIfNeeded();
+      const start = await source.boundingBox();
+      const end = await target.boundingBox();
+      const from = { x: start.x + start.width / 2, y: start.y + start.height / 2 };
+      const to = { x: end.x + end.width / 2, y: end.y + end.height / 2 };
+      if (touch) {
+        const cdp = await context.newCDPSession(page);
+        await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [to] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+        await cdp.detach();
+      } else {
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down();
+        await page.mouse.move(to.x, to.y, { steps: 8 });
+        await page.mouse.up();
+      }
+    };
+    const editRow = (name) => form.locator('.editor-rows li').filter({ hasText: name });
     await form.getByLabel('Duration, min').fill('45');
     await form.getByLabel('Start time').fill('18:30');
+    await form.getByLabel('Workout notes').fill('Shared workout note');
     await pick(ids[0]);
     await set(1).getByLabel('Reps').fill('12');
     await set(1).getByLabel('Weight, kg').fill('40');
@@ -180,43 +203,142 @@ test('browser plans a workout next week and records a partial result with separa
     await set(2).getByLabel('Weight, kg').fill('50');
     await pick(ids[1]);
     await set(1).getByLabel('Reps').fill('5');
-    await form.getByRole('button', { name: 'Save plan' }).click();
-    const pressRow = page.getByRole('article', { name: press });
-    const pullRow = page.getByRole('article', { name: pull });
+    await drag(editRow(pull).getByRole('button', { name: 'Reorder exercise' }), editRow(press));
+    await form.getByRole('button', { name: 'Save workout' }).click();
+    const planTab = page.getByRole('tab', { name: /^Plan/ });
+    const workoutTab = page.getByRole('tab', { name: /^Workout/ });
+    const planPanel = page.getByRole('tabpanel', { name: /^Plan/ });
+    const workoutPanel = page.getByRole('tabpanel', { name: /^Workout/ });
+    const pressRow = planPanel.getByRole('article', { name: press });
+    const pullRow = planPanel.getByRole('article', { name: pull });
+    const pressResult = workoutPanel.getByRole('article', { name: press });
+    const pullResult = workoutPanel.getByRole('article', { name: pull });
+    await pressRow.waitFor();
+    const cardBackground = (card) => card.evaluate((element) => getComputedStyle(element).backgroundColor);
+    const planCardBackground = await cardBackground(pressRow);
+    assert.equal(await planPanel.locator('.workout-position').count(), 0);
+    await page.locator('.workout-day-heading').getByText('Shared workout note').waitFor();
+    assert.equal(await planPanel.getByText('Shared workout note').count(), 0);
+    const tabs = page.getByRole('tablist', { name: 'Workout phases' });
+    const tabBounds = await tabs.boundingBox();
+    const panelBounds = await planPanel.boundingBox();
+    assert.ok(Math.abs((tabBounds.x + tabBounds.width / 2) - (panelBounds.x + panelBounds.width / 2)) <= 1);
+    assert.equal(await planTab.getAttribute('aria-selected'), 'true');
+    assert.equal(await planTab.locator('.workout-tab-count').textContent(), '2');
+    assert.equal(await workoutTab.locator('.workout-tab-count').textContent(), '0');
+    assert.equal(await workoutPanel.isVisible(), false);
+    await planTab.press('ArrowRight');
+    await workoutPanel.getByText('No exercises recorded yet.').waitFor();
+    assert.equal(await workoutTab.evaluate((tab) => tab === document.activeElement), true);
+    await workoutTab.press('ArrowLeft');
+    await pressRow.waitFor();
+    assert.deepEqual(await planPanel.getByRole('article').evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label'))), [pull, press]);
+    await drag(pressRow.getByRole('button', { name: 'Reorder exercise' }), pullRow);
+    await page.getByText('Exercise order saved.').waitFor();
+    assert.equal(await (await page.request.get(path)).json().then(({ plan }) => plan.exercises[0].exercise_id), ids[0]);
+    await drag(pullRow.getByRole('button', { name: 'Reorder exercise' }), pressRow);
+    await planPanel.getByRole('article').first().getByText(pull, { exact: true }).waitFor();
+    assert.equal(await pressRow.locator('details').getAttribute('open'), null);
+    await pressRow.getByText('2 sets · 8–12 reps · 40–50 kg', { exact: true }).waitFor();
+    await pullRow.getByText('1 set · 5 reps · bodyweight', { exact: true }).waitFor();
+    const done = pressRow.getByRole('button', { name: 'Mark ' + press + ' done' });
+    assert.equal(await done.isVisible(), false);
+    await pressRow.locator('summary').press('Enter');
     await pressRow.getByRole('cell', { name: '40', exact: true }).waitFor();
-    assert.equal(await page.getByRole('article').count(), 2);
-    await pressRow.getByRole('button', { name: 'Mark ' + press + ' done' }).click();
-    await pressRow.getByText('Completed', { exact: true }).waitFor();
+    await pressRow.locator('summary').press('Enter');
+    await pressRow.getByRole('cell', { name: '40', exact: true }).waitFor({ state: 'hidden' });
+    await pressRow.locator('summary').click();
+    assert.equal(await pressRow.locator('.workout-card-actions').getByRole('button').count(), 2);
+    await done.click();
+    await pressRow.waitFor({ state: 'detached' });
+    assert.equal(await planTab.locator('.workout-tab-count').textContent(), '1');
+    assert.equal(await workoutTab.locator('.workout-tab-count').textContent(), '1');
     await page.getByText('In progress', { exact: true }).waitFor();
+    await workoutTab.click();
+    await pressResult.getByText('Completed', { exact: true }).waitFor();
+    assert.equal(await cardBackground(pressResult), planCardBackground);
+    await planTab.click();
+    await pullRow.locator('summary').click();
     await pullRow.getByRole('button', { name: 'Skip ' + pull }).click();
-    await pullRow.getByText('Skipped', { exact: true }).waitFor();
-    await pressRow.getByRole('link', { name: 'Edit actual sets for ' + press }).click();
+    await pullResult.getByText('Skipped', { exact: true }).waitFor();
+    assert.equal(await cardBackground(pullResult), planCardBackground);
+    assert.equal(await workoutTab.locator('.workout-tab-count').textContent(), '2');
+    await planTab.click();
+    await planPanel.getByText('All planned exercises are in Workout.').waitFor();
+    await workoutTab.click();
+    await pressResult.locator('summary').click();
+    await pressResult.getByRole('link', { name: 'Edit ' + press }).click();
+    assert.equal(await form.getByLabel('Duration, min').inputValue(), '45');
+    assert.equal(await form.getByLabel('Workout notes').inputValue(), 'Shared workout note');
     await form.getByLabel('Duration, min').fill('30');
     await set(2).getByLabel('Reps').fill('6');
     await set(2).getByLabel('Weight, kg').fill('55');
     await form.getByRole('button', { name: new RegExp('^' + pull) }).click();
-    await form.getByLabel('Exercise outcome').selectOption('skipped');
+    await form.getByLabel('Exercise status').selectOption('skipped');
     await form.getByLabel('Exercise notes').fill('Ran out of time');
+    await drag(editRow(press).getByRole('button', { name: 'Reorder exercise' }), editRow(pull), browser.browserType().name() === 'chromium');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     await page.setViewportSize({ width: 1100, height: 900 });
     const list = await form.getByRole('region', { name: 'Exercises' }).boundingBox();
     const details = await form.locator('.workout-details').boundingBox();
     assert.ok(list.x + list.width <= details.x);
-    await form.getByRole('button', { name: 'Save result' }).click();
-    const changed = pressRow.locator('tbody tr').nth(1);
+    await form.getByRole('button', { name: 'Save workout' }).click();
+    await pressResult.locator('summary').click();
+    const changed = pressResult.locator('tbody tr').nth(1);
     await changed.getByRole('cell', { name: '55', exact: true }).waitFor();
     assert.deepEqual(await changed.getByRole('cell').allTextContents(), ['8', '50', '6', '55']);
-    await pullRow.getByText('Ran out of time', { exact: true }).waitFor();
+    await pullResult.locator('summary').click();
+    await pullResult.getByText('Ran out of time', { exact: true }).waitFor();
     const saved = await (await page.request.get(path)).json();
     assert.equal(saved.result.status, 'partial');
     assert.equal(saved.result.duration_minutes, 30);
-    assert.deepEqual(saved.result.exercises[0].sets[1], { reps: 6, weight_kg: 55 });
+    assert.deepEqual(saved.details, { start_time: '18:30', duration_minutes: 30, notes: 'Shared workout note' });
+    assert.deepEqual(saved.exercise_order, ids);
+    assert.deepEqual(saved.plan.exercises.map(({ exercise_id, position }) => [exercise_id, position]), [[ids[0], 1], [ids[1], 2]]);
+    assert.deepEqual(saved.result.exercises.map(({ exercise_id, position }) => [exercise_id, position]), [[ids[0], 1], [ids[1], 2]]);
     assert.deepEqual(saved.result.exercises[1].sets, []);
+    assert.deepEqual(saved.result.exercises[0].sets[1], { reps: 6, weight_kg: 55 });
     assert.deepEqual(errors, []);
   } finally {
     await page.request.delete(path, { headers });
     for (const id of ids) await page.request.delete('/api/workouts/exercises/' + id, { headers });
   }
+});
+
+test('dragging a workout exercise near the viewport edge scrolls the list', { timeout: 60000 }, async (t) => {
+  const { origin, ...contextOptions } = await startTestSite(t, { localOnly: true });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 390, height: 660 }, baseURL: origin, ...contextOptions });
+  const page = await context.newPage();
+  const headers = { 'X-Forma-Request': '1' };
+  const day = '2099-12-10';
+  const path = '/api/workouts/' + day;
+  const exercises = await Promise.all(Array.from({ length: 12 }, async (_, index) => {
+    const response = await page.request.post('/api/workouts/exercises', { headers, data: { name: 'Exercise ' + (index + 1) } });
+    assert.ok(response.ok());
+    const { id } = await response.json();
+    return { exercise_id: id, sets: [{ reps: 10 }] };
+  }));
+  const plan = await page.request.put(path + '/plan', { headers, data: { exercises } });
+  assert.ok(plan.ok());
+
+  await page.goto('/workouts?day=' + day);
+  const handle = page.getByRole('article', { name: 'Exercise 1', exact: true })
+    .getByRole('button', { name: 'Reorder exercise' });
+  await handle.scrollIntoViewIfNeeded();
+  const start = await handle.boundingBox();
+  const x = start.x + start.width / 2;
+  const initialScroll = await page.evaluate(() => window.scrollY);
+  await page.mouse.move(x, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, 645, { steps: 8 });
+  await page.waitForFunction((initial) => window.scrollY > initial + 120 && document.querySelector('[data-sort-target]'), initialScroll);
+  const saved = page.waitForResponse((response) => response.url().endsWith(path + '/order'));
+  await page.mouse.up();
+  assert.ok((await saved).ok());
+  const updated = await (await page.request.get(path)).json();
+  assert.ok(updated.plan.exercises.findIndex(({ exercise_id }) => exercise_id === exercises[0].exercise_id) > 1);
 });
 
 test('workout editor logs distance and counterweight in one session', { timeout: 60000 }, async (t) => {
@@ -239,23 +361,30 @@ test('workout editor logs distance and counterweight in one session', { timeout:
   await page.getByRole('button', { name: 'Add exercise', exact: true }).click();
   await page.getByText('Exercise saved.').waitFor();
 
-  await page.goto('/workouts/edit?part=result&day=' + day);
+  await page.goto('/workouts/edit?day=' + day);
   const form = page.getByRole('form', { name: 'Workout' });
   const add = async (label) => {
     await form.getByLabel('Exercise from catalog').selectOption({ label });
     await form.getByRole('button', { name: 'Add exercise', exact: true }).click();
   };
   await add('Treadmill');
+  await form.getByLabel('Exercise status').selectOption('completed');
   await form.getByLabel('Distance, km').fill('1.7');
   await form.getByLabel('Time, sec').fill('510');
   assert.equal(await form.getByLabel('Reps', { exact: true }).count(), 0);
   await add('Assisted pull-up');
+  await form.getByLabel('Exercise status').selectOption('completed');
   await form.getByLabel('Reps', { exact: true }).fill('8');
   await form.getByLabel('Assistance, kg').fill('20');
-  await form.getByRole('button', { name: 'Save result' }).click();
+  await form.getByRole('button', { name: 'Save workout' }).click();
+  await page.getByRole('article', { name: 'Treadmill' }).getByText('1.7 km · 8:30', { exact: true }).waitFor();
+  await page.getByRole('article', { name: 'Assisted pull-up' }).getByText('1 set · 8 reps · 20 kg assist', { exact: true }).waitFor();
+  await page.getByRole('article', { name: 'Treadmill' }).locator('summary').click();
   await page.getByRole('article', { name: 'Treadmill' }).getByText('5:00 min/km').waitFor();
+  await page.getByRole('article', { name: 'Assisted pull-up' }).locator('summary').click();
   await page.getByRole('article', { name: 'Assisted pull-up' }).getByRole('cell', { name: '20', exact: true }).waitFor();
-  const { result } = await (await page.request.get('/api/workouts/' + day)).json();
+  const { plan, result } = await (await page.request.get('/api/workouts/' + day)).json();
+  assert.equal(plan, null);
   assert.deepEqual(result.exercises.map(({ format, sets }) => [format, sets]), [
     ['distance', [{ distance_km: 1.7, duration_seconds: 510 }]],
     ['assisted', [{ reps: 8, assistance_kg: 20 }]],
@@ -318,10 +447,20 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
     const productSummary = page.locator('.row-select').filter({ hasText: productName }).locator('.nutrient-summary');
     await productSummary.getByText('Nutrition verified', { exact: true }).waitFor();
     assert.equal(await productSummary.locator('.nutrient-summary-context').textContent(), 'Per 100 g');
-    assert.deepEqual(await productSummary.locator('.nutrient-amount').allTextContents(), ['46', '3.5 g', '1.5 g', '4.7 g']);
+    assert.deepEqual(await productSummary.locator('.nutrient-amount').allTextContents(), ['46', '4', '2', '5']);
+    assert.deepEqual(await productSummary.locator('.nutrient-value .visually-hidden').allTextContents(),
+      ['46 kcal', '3.5 g protein', '1.5 g fat', '4.7 g carbs']);
     productId = (await (await page.request.get('/api/nutrition/products')).json()).find(({ name }) => name === productName).id;
     await page.getByRole('button', { name: new RegExp('^' + productName) }).click();
-    assert.equal(await page.locator('.row-select[aria-pressed=true] strong').textContent(), productName);
+    const selectedProduct = page.locator('.editor-rows > li').filter({ has: page.locator('.row-select[aria-pressed=true]') });
+    assert.equal(await selectedProduct.locator('.row-select strong').textContent(), productName);
+    assert.ok(await selectedProduct.evaluate((row) => {
+      const style = getComputedStyle(row);
+      return style.marginBlockStart === '0px' && style.paddingBlock === '0px' &&
+        style.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+        getComputedStyle(row.querySelector('.row-select')).backgroundColor === 'rgba(0, 0, 0, 0)';
+    }));
+    await selectedProduct.getByRole('button', { name: 'Delete: ' + productName, exact: true }).waitFor();
     await page.getByRole('button', { name: 'New product' }).click();
     assert.equal(await product.getByLabel('Product name').inputValue(), '');
 
@@ -338,6 +477,8 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
     const ingredientSearch = ingredient.getByLabel('Search products');
     const ingredientResult = ingredient.locator('.catalog-picker .editor-rows').getByText(productName, { exact: true });
     await ingredientSearch.fill(productName);
+    await ingredientResult.waitFor();
+    assert.equal(await ingredient.locator('.catalog-picker .nutrient-value').count(), 0);
     await ingredientResult.click();
     const clearIngredient = ingredient.getByRole('button', { name: 'Clear selection: ' + productName });
     await clearIngredient.waitFor();
@@ -350,6 +491,10 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
     await ingredient.getByLabel('Measure in').selectOption('units');
     await ingredient.getByLabel('Ingredient quantity').fill('2');
     await ingredient.getByRole('button', { name: 'Save ingredient' }).click();
+    const editableIngredient = ingredients.locator('.editor-rows .row-select').filter({ hasText: productName });
+    await editableIngredient.locator('.nutrient-value').first().waitFor();
+    assert.equal(await editableIngredient.locator('.nutrient-summary-context').textContent(), '2 cup (100 g)');
+    assert.deepEqual(await editableIngredient.locator('.nutrient-amount').allTextContents(), ['46', '4', '2', '5']);
     await ingredients.getByRole('button', { name: 'Add ingredient', exact: true }).click();
     await ingredient.getByLabel('Ingredient source').selectOption('manual');
     await ingredient.getByLabel('Ingredient name').fill('Applesauce');
@@ -362,6 +507,10 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
   assert.match(await backToRecipe.getAttribute('class'), /\bback-control\b/);
   await backToRecipe.click();
     await recipe.getByText('Applesauce', { exact: true }).waitFor();
+    const ingredientSummary = recipe.getByRole('region', { name: 'Recipe ingredients' })
+      .locator('.editor-rows .row-content').filter({ hasText: productName });
+    assert.equal(await ingredientSummary.locator('.nutrient-summary-context').textContent(), '2 cup (100 g)');
+    assert.deepEqual(await ingredientSummary.locator('.nutrient-amount').allTextContents(), ['46', '4', '2', '5']);
     assert.equal(await recipe.getByLabel('Recipe name').inputValue(), recipeName);
     const [createRecipe] = await Promise.all([
       page.waitForResponse((response) => response.url().endsWith('/api/nutrition/recipes')
@@ -372,7 +521,7 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
     await page.getByText(recipeName, { exact: true }).waitFor();
     const recipeSummary = page.locator('.row-select').filter({ hasText: recipeName }).locator('.nutrient-summary');
     assert.equal(await recipeSummary.locator('.nutrient-summary-context').textContent(), '200 g');
-    assert.deepEqual(await recipeSummary.locator('.nutrient-amount').allTextContents(), ['96', '3.5 g', '1.5 g', '17.2 g']);
+    assert.deepEqual(await recipeSummary.locator('.nutrient-amount').allTextContents(), ['96', '4', '2', '17']);
     const saved = (await (await page.request.get('/api/nutrition/recipes')).json()).find(({ name }) => name === recipeName);
     recipeId = saved.id;
     assert.equal(saved.instructions, 'Mix and chill.');
@@ -481,51 +630,119 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
     assert.equal(new URL(page.url()).searchParams.get('day'), mealDay);
     await page.locator('.meal-list').getByText(manualName, { exact: true }).waitFor();
     const calorieBar = page.locator('.daily-bar[data-nutrient=calories]');
-    const calories = parseFloat((await calorieBar.locator('.daily-actual').textContent()).replaceAll(',', ''));
+    const exactAmount = async (bar) => parseFloat((await bar.locator('.daily-track').getAttribute('title')).replaceAll(',', ''));
+    const calories = await exactAmount(calorieBar);
     assert.ok(calories >= 194);
     assert.equal(await page.locator('.daily-bar').count(), 4);
     const portion = page.locator('.meal-list li').filter({ hasText: manualName });
     assert.deepEqual(await portion.locator('.nutrient-summary-context, .nutrient-value .visually-hidden').allTextContents(),
       ['120 g', '100 kcal', '5 g protein', '2 g fat', '15 g carbs']);
-    assert.deepEqual(await portion.locator('.nutrient-mark').allTextContents(), ['⚡︎', 'P', 'F', 'C']);
-    assert.deepEqual(await portion.locator('.nutrient-amount').allTextContents(), ['100', '5 g', '2 g', '15 g']);
+    assert.equal(await portion.locator('.nutrient-mark[aria-hidden=true]:visible').count(), 4);
+    const icons = ['bolt', 'fitness_center', 'water_drop', 'grain'];
+    assert.deepEqual(await portion.locator('.nutrient-mark').allTextContents(), icons);
+    const chartIcons = page.locator('.daily-caption[data-tone=plain] .material-symbol');
+    assert.deepEqual(await chartIcons.allTextContents(), icons);
+    assert.ok(await chartIcons.evaluateAll(async (items) => {
+      await document.fonts.load('14px "Material Symbols Rounded"');
+      return items.every((item) => item.scrollWidth <= item.clientWidth + 1);
+    }));
+    for (const bar of await page.locator('.daily-bar').all()) {
+      const actual = bar.locator('.daily-caption[data-tone=plain] .daily-actual');
+      assert.equal(await actual.textContent(), Math.round(await exactAmount(bar)).toLocaleString('en'));
+    }
+    assert.deepEqual(await portion.locator('.nutrient-amount').allTextContents(), ['100', '5', '2', '15']);
     const fillColors = await page.locator('.daily-fill').evaluateAll((bars) => bars.map((bar) => getComputedStyle(bar).backgroundColor));
     assert.equal(new Set(fillColors).size, 4);
     assert.ok(await calorieBar.locator('.daily-fill').evaluate((bar) => getComputedStyle(bar).backgroundImage.startsWith('linear-gradient')));
-    assert.deepEqual(await portion.locator('[data-nutrient]').evaluateAll((values) => values.map((value) => getComputedStyle(value).color)), fillColors);
+    const badges = await portion.locator('.nutrient-value').evaluateAll((items) => items.map((item) => ({
+      fill: getComputedStyle(item).backgroundColor,
+      text: getComputedStyle(item).color,
+      icon: getComputedStyle(item.querySelector('.nutrient-mark')).color,
+    })));
+    assert.equal(new Set(badges.map(({ fill }) => fill)).size, 4);
+    assert.ok(badges.every(({ fill, text, icon }) => text === icon && fill !== text));
     originalGoals = await (await page.request.get('/api/nutrition/goals')).json();
     await submenu.getByRole('link', { name: 'Settings' }).click();
     const goals = page.getByRole('region', { name: 'Nutrition goals' });
     await goals.getByLabel('Calories, kcal').fill(String(calories + 100));
+    for (const label of ['Protein, g', 'Fat, g', 'Carbs, g']) {
+      await goals.getByLabel(label, { exact: true }).fill('100000');
+    }
     await goals.getByRole('button', { name: 'Save goals' }).click();
     await goals.getByText('Goals saved.', { exact: true }).waitFor();
+    await page.setViewportSize({ width: 320, height: 844 });
     await page.goto('/nutrition?day=' + mealDay);
-    await calorieBar.getByText('−100 kcal below', { exact: true }).waitFor();
+    const plain = calorieBar.locator('.daily-caption[data-tone=plain]');
+    const inverse = calorieBar.locator('.daily-caption[data-tone=inverse]');
+    const percent = plain.locator('.daily-percent');
+    const belowLabel = Math.round(100 * calories / (calories + 100)) + '%';
+    await percent.filter({ hasText: belowLabel }).waitFor();
+    const trackBounds = await calorieBar.locator('.daily-track').boundingBox();
+    const rowBounds = await calorieBar.boundingBox();
+    assert.ok(Math.abs(trackBounds.width - rowBounds.width) <= 1);
+    assert.deepEqual(await plain.boundingBox(), await inverse.boundingBox());
+    assert.equal(await plain.textContent(), await inverse.textContent());
+    const valueBounds = await plain.locator('.daily-caption-value').boundingBox();
+    const percentBounds = await percent.boundingBox();
+    assert.ok(percentBounds.y >= valueBounds.y + valueBounds.height);
+    assert.ok(await plain.evaluate((caption) =>
+      parseFloat(getComputedStyle(caption.querySelector('.daily-percent')).fontSize) <
+      parseFloat(getComputedStyle(caption.querySelector('.daily-actual')).fontSize)));
+    assert.doesNotMatch(await plain.textContent(), /Calories/);
+    assert.equal(await calorieBar.locator('dt').textContent(), 'Calories');
+    assert.ok(await calorieBar.locator('.daily-caption').evaluateAll((layers) => {
+      const [dark, light] = layers.map((layer) => getComputedStyle(layer));
+      return dark.clipPath === 'none' && light.clipPath !== 'none' && dark.color !== light.color;
+    }));
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     assert.equal(await calorieBar.locator('.daily-marker').count(), 0);
     const filledRatio = () => calorieBar.locator('.daily-fill').evaluate((fill) =>
-      fill.getBoundingClientRect().height / fill.parentElement.getBoundingClientRect().height);
+      fill.getBoundingClientRect().width / fill.parentElement.getBoundingClientRect().width);
+    const gradientRatio = () => calorieBar.locator('.daily-fill').evaluate((fill) =>
+      parseFloat(getComputedStyle(fill).backgroundSize) / 100);
     assert.ok(Math.abs(await filledRatio() - calories / (calories + 100)) < 0.01);
+    assert.ok(Math.abs(await gradientRatio() - (calories + 100) / calories) < 0.01);
     await calorieBar.locator('.daily-excess').waitFor({ state: 'hidden' });
     await page.reload();
-    await calorieBar.getByText('−100 kcal below', { exact: true }).waitFor();
-    const lowerGoal = await page.request.patch('/api/nutrition/goals', { headers, data: { calories: calories - 100 } });
+    await percent.filter({ hasText: belowLabel }).waitFor();
+    const proteinBar = page.locator('.daily-bar[data-nutrient=protein_g]');
+    const protein = await exactAmount(proteinBar);
+    const proteinGoal = Math.round(protein / 4 * 100) / 100;
+    const lowerGoal = await page.request.patch('/api/nutrition/goals', {
+      headers, data: { calories: calories - 100, protein_g: proteinGoal },
+    });
     assert.ok(lowerGoal.ok(), await lowerGoal.text());
     await page.reload();
-    await calorieBar.getByText('+100 kcal over', { exact: true }).waitFor();
-    assert.equal(await filledRatio(), 1);
+    const aboveLabel = Math.round(100 * calories / (calories - 100)) + '%';
+    await percent.filter({ hasText: aboveLabel }).waitFor();
+    const caloriesRatio = calories / (calories - 100);
+    const scale = protein / proteinGoal;
+    assert.ok(Math.abs(await filledRatio() - caloriesRatio / scale) < 0.01);
+    assert.ok(Math.abs(await gradientRatio() - 1 / caloriesRatio) < 0.01);
     await calorieBar.locator('.daily-excess').waitFor();
+    const calorieExcess = await calorieBar.locator('.daily-excess').boundingBox();
+    const proteinExcess = await proteinBar.locator('.daily-excess').boundingBox();
+    assert.ok(Math.abs(calorieExcess.x - proteinExcess.x) <= 1);
+    assert.ok(calorieExcess.width < proteinExcess.width);
+    const excessGradient = (bar) => bar.locator('.daily-excess').evaluate((element) =>
+      getComputedStyle(element).backgroundImage);
+    const calorieExcessGradient = await excessGradient(calorieBar);
+    assert.equal(calorieExcessGradient, 'linear-gradient(to right, rgb(165, 29, 39), rgb(224, 0, 37))');
+    assert.equal(await excessGradient(proteinBar), calorieExcessGradient);
     const clearGoal = await page.request.patch('/api/nutrition/goals', { headers, data: { calories: null } });
     assert.ok(clearGoal.ok(), await clearGoal.text());
     await page.reload();
-    await calorieBar.getByText('No goal', { exact: true }).waitFor();
-    assert.equal(parseFloat((await calorieBar.locator('.daily-actual').textContent()).replaceAll(',', '')), calories);
+    await calorieBar.locator('.daily-track.is-unset').waitFor();
+    assert.equal(await exactAmount(calorieBar), calories);
     assert.equal(await calorieBar.locator('.daily-track').evaluate((track) => getComputedStyle(track).borderTopStyle), 'dashed');
-    assert.equal(await calorieBar.locator('.daily-delta').isVisible(), false);
+    assert.equal(await percent.textContent(), '(—)');
     assert.equal(await page.getByRole('link', { name: 'Set nutrition goals' }).getAttribute('href'), '/nutrition/settings');
     assert.deepEqual(errors, []);
   } finally {
     if (originalGoals) {
-      await page.request.patch('/api/nutrition/goals', { headers, data: { calories: originalGoals.calories ?? null } });
+      await page.request.patch('/api/nutrition/goals', { headers, data: Object.fromEntries(
+        ['calories', 'protein_g', 'fat_g', 'carbs_g'].map((key) => [key, originalGoals[key] ?? null]),
+      ) });
     }
     if (mealDay) {
       const response = await page.request.get('/api/nutrition?day=' + mealDay);
@@ -650,7 +867,7 @@ test('jobs UI edits a profile and reviews vacancies on a narrow screen', { timeo
   assert.deepEqual(errors, []);
 });
 
-test('mobile pages reserve their layout before data arrives and expose installation assets', { timeout: 60000 }, async (t) => {
+test('mobile pages reserve their layout and support installation, theme switching and reload', { timeout: 60000 }, async (t) => {
   const { origin, ...contextOptions } = await startTestSite(t, { localOnly: true });
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -743,4 +960,32 @@ test('mobile pages reserve their layout before data arrives and expose installat
         && document.documentElement.scrollWidth <= window.innerWidth;
     }), path + ' should have one gap between heading and panel.');
   }
+
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const theme = page.getByRole('button', { name: 'Dark theme' });
+  const reload = page.getByRole('button', { name: 'Reload page' });
+  await page.getByRole('button', { name: 'Dark theme', pressed: true }).waitFor();
+  const root = page.locator('html');
+  assert.equal(await root.evaluate((el) => getComputedStyle(el).colorScheme), 'dark');
+  const darkCanvas = await root.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const brandBounds = await page.getByRole('link', { name: 'Stride overview' }).boundingBox();
+  const reloadBounds = await reload.boundingBox();
+  const themeBounds = await theme.boundingBox();
+  assert.ok(reloadBounds.x >= brandBounds.x + brandBounds.width && themeBounds.x >= reloadBounds.x + reloadBounds.width);
+  assert.equal(reloadBounds.y, themeBounds.y);
+
+  await theme.press('Enter');
+  await page.getByRole('button', { name: 'Dark theme', pressed: false }).waitFor();
+  assert.notEqual(await root.evaluate((el) => getComputedStyle(el).backgroundColor), darkCanvas);
+  await page.goto('/nutrition?day=' + day);
+  await page.getByRole('button', { name: 'Dark theme', pressed: false }).waitFor();
+  await theme.click();
+  const url = page.url();
+  await Promise.all([page.waitForNavigation(), reload.click()]);
+  assert.equal(page.url(), url);
+  assert.equal(await page.evaluate(() => performance.getEntriesByType('navigation')[0].type), 'reload');
+  await page.getByRole('button', { name: 'Dark theme', pressed: true }).waitFor();
+  assert.equal(await root.evaluate((el) => getComputedStyle(el).backgroundColor), darkCanvas);
+  assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'),
+    await root.evaluate((el) => getComputedStyle(el).getPropertyValue('--color-canvas').trim()));
 });

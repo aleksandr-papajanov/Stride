@@ -12,7 +12,7 @@ import { buildPageAssets } from '../platform/web/assets.mjs';
 const root = new URL('../', import.meta.url);
 const file = (path) => fileURLToPath(new URL(path, root));
 const fonts = ['manrope-latin', 'manrope-cyrillic', 'instrument-serif-latin', 'material-symbols-rounded'];
-const [pages, tokens, style, componentStyle, overviewStyle, nutritionStyle, workoutStyle, jobStyle, fontAssets, iconAssets, browserBuild] = await Promise.all([
+const [pages, tokens, style, componentStyle, overviewStyle, nutritionStyle, workoutStyle, jobStyle, theme, fontAssets, iconAssets, browserBuild] = await Promise.all([
   buildPageAssets([overviewPage, nutritionPage, workoutsPage, jobsPage, jobProfilesPage, jobVacancyPage, nutritionEditPage, productsPage, recipesPage, nutritionSettingsPage, workoutEditPage, exercisesPage]),
   readFile(file('platform/web/tokens.css'), 'utf8'),
   readFile(file('platform/web/style.css'), 'utf8'),
@@ -21,6 +21,7 @@ const [pages, tokens, style, componentStyle, overviewStyle, nutritionStyle, work
   readFile(file('features/nutrition/web/style.css'), 'utf8'),
   readFile(file('features/workouts/web/style.css'), 'utf8'),
   readFile(file('features/jobs/web/style.css'), 'utf8'),
+  readFile(file('platform/web/theme.js'), 'utf8'),
   Promise.all(fonts.map(async (name) => {
     const body = await readFile(file('platform/web/fonts/' + name + '.woff2'), 'base64');
     return ['/fonts/' + name + '.woff2', { type: 'font/woff2', base64: body }];
@@ -60,6 +61,7 @@ const assets = {
   ...Object.fromEntries(fontAssets),
   ...Object.fromEntries(iconAssets),
   '/manifest.webmanifest': { type: 'application/manifest+json', body: JSON.stringify(manifest) },
+  '/theme.js': { type: 'text/javascript; charset=utf-8', body: theme },
   '/app.js': { type: 'text/javascript; charset=utf-8', body: browserBuild.outputFiles.find((file) => file.path.endsWith('.js')).text },
   '/style.css': { type: 'text/css; charset=utf-8', body: [tokens, style, componentStyle, overviewStyle, nutritionStyle, workoutStyle, jobStyle].join('\n') },
 };

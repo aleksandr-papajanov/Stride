@@ -2,7 +2,7 @@ import Alpine from '@alpinejs/csp';
 import { confirmAction } from '../../../../platform/web/components/confirm-action.js';
 import { jsonClient } from '../../../../platform/client.mjs';
 import { nutritionApiPath } from '../../contract.mjs';
-import { round } from '../../nutrients.mjs';
+import { round, scaledNutrients } from '../../nutrients.mjs';
 import { blankNutrients, formatNumber, nutrientLabels, numeric, portionWeightLabel, valuesOf } from '../../web/nutrients.js';
 import { productsPath, recipeIngredientsLimit, recipesPath } from '../contract.mjs';
 
@@ -165,6 +165,10 @@ Alpine.data('nutritionCatalog', () => ({
     return portionWeightLabel(item);
   },
 
+  ingredientNutrients(item) {
+    return nutrientLabels(scaledNutrients(item.per100, item.grams / 100));
+  },
+
   get ingredientUnit() {
     if (this.manualIngredient) return null;
     const { product_id, units } = this.ingredientDraft;
@@ -238,6 +242,7 @@ Alpine.data('nutritionCatalog', () => ({
     }
     this.ingredientDraft.product_id = product.id;
     this.ingredientDraft.name = product.name;
+    this.ingredientDraft.per100 = { ...product.per100 };
     this.ingredientProduct = product;
   },
 

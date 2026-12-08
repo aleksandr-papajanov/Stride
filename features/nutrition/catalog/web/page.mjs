@@ -2,11 +2,15 @@ import { readFile } from 'node:fs/promises';
 import { renderTemplate } from '../../../../platform/web/assets.mjs';
 import { renderBackControl } from '../../../../platform/web/components/back-control.mjs';
 import { renderCatalogPicker } from '../../../../platform/web/components/catalog-picker.mjs';
-import { renderEditorList } from '../../../../platform/web/components/editor-list.mjs';
-import { renderNutrientSummary } from '../../../../platform/web/components/nutrient-summary.mjs';
+import { renderEditorList, renderEditorRows } from '../../../../platform/web/components/editor-list.mjs';
 import { gramsLimit, per100Limits } from '../../contract.mjs';
 import { unitLabelLimit } from '../../units.mjs';
 import { catalogNameLimit, productReferenceLimit, recipeInstructionsLimit } from '../contract.mjs';
+
+const ingredientRows = {
+  each: 'item in recipe.ingredients', key: 'item.key', label: 'ingredientName(item)',
+  nutrients: { context: 'ingredientWeight(item)', values: 'ingredientNutrients(item)' },
+};
 
 function catalogPage({ catalog, title, formFile, listTitle, addLabel, newItem, draft, editItem, nutrients, deleteItem }) {
   return {
@@ -30,11 +34,14 @@ function catalogPage({ catalog, title, formFile, listTitle, addLabel, newItem, d
           empty: { show: 'loaded && !' + catalog + '.length', text: 'The list is empty.' },
           rows: {
             each: 'row in ' + catalog, key: 'row.id', selected: draft + '.id === row.id', disabled: 'busy',
-            select: editItem + '(row)', label: 'row.name', metadata: renderNutrientSummary(nutrients),
+            select: editItem + '(row)', label: 'row.name', nutrients,
             remove: { label: 'deleteLabel(row)', action: deleteItem + '(row)' },
           },
         }),
-        form: renderTemplate(form, limits),
+        form: renderTemplate(form, {
+          ...limits,
+          ingredientSummary: catalog === 'recipes' ? renderEditorRows(ingredientRows) : '',
+        }),
         ingredientEditor: catalog === 'recipes' ? renderTemplate(await read('ingredient-editor.html'), {
           ...limits,
           backControl: renderBackControl('Back to recipe', { action: 'closeIngredients' }),
@@ -43,8 +50,7 @@ function catalogPage({ catalog, title, formFile, listTitle, addLabel, newItem, d
             create: { label: 'Add ingredient', action: 'newIngredient', disabled: 'ingredientLimitReached' },
             empty: { show: '!recipe.ingredients.length', text: 'No ingredients yet.' },
             rows: {
-              each: 'item in recipe.ingredients', key: 'item.key', selected: 'selectedIngredient === item.key',
-              select: 'editIngredient(item)', label: 'ingredientName(item)', details: 'ingredientWeight(item)',
+              ...ingredientRows, selected: 'selectedIngredient === item.key', select: 'editIngredient(item)',
               remove: { label: 'ingredientDeleteLabel(item)', action: 'removeIngredient(item.key)' },
             },
           }),

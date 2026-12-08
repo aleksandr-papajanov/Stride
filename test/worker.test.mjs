@@ -406,7 +406,7 @@ test('workout formats preserve legacy rows, validate measurements and copy typed
     id: runner.id, name: runner.name, format: 'distance',
   }));
   assert.equal(update.isError, false);
-  assert.deepEqual((await app.api(base + '/' + day)).data.plan, legacy);
+  assert.deepEqual((await app.api(base + '/' + day)).data.plan, { exercises: [{ ...legacy.exercises[0], position: 1 }] });
 
   const exercises = [
     { exercise_id: runner.id, format: 'distance', sets: [{ distance_km: 1.7 }] },
@@ -457,6 +457,52 @@ test('marking exercises links actual sets to the plan and keeps concurrent resul
   assert.deepEqual((await patch(press.id, 'completed')).data, saved);
   assert.equal((await patch(press.id, 'skipped')).status, 409);
   assert.deepEqual((await app.api(path)).data.plan, saved.plan);
+
+  const { tools } = await app.rpc('tools/list');
+  assert.equal(tools.find(({ name }) => name === 'workouts_set_plan').inputSchema.properties.exercises.items.properties.position.minimum, 1);
+  const set = await app.rpc('tools/call', toolArgs('workouts_set_plan', {
+    day, exercises: [{ ...planned[0], position: 2 }, { ...planned[1], position: 1 }],
+  }));
+  assert.equal(set.isError, false, set.content[0].text);
+  assert.deepEqual(JSON.parse(set.content[0].text).plan.exercises.map(({ exercise_id, position }) => [exercise_id, position]), [
+    [pull.id, 1], [press.id, 2],
+  ]);
+  assert.equal((await app.api(path + '/plan', { method: 'PUT', body: {
+    exercises: planned.map((exercise) => ({ ...exercise, position: 1 })),
+  } })).status, 400);
+  const order = [pull.id, press.id];
+  assert.equal((await app.api(path + '/order', { method: 'PATCH', body: { phase: 'result', exercise_ids: [pull.id] } })).status, 409);
+  assert.equal((await app.api(path + '/order', { method: 'PATCH', body: { phase: 'result', exercise_ids: order }, owner: 'other' })).status, 404);
+  const reordered = await app.rpc('tools/call', toolArgs('workouts_reorder_exercises', { day, phase: 'result', exercise_ids: order }));
+  assert.equal(reordered.isError, false, reordered.content[0].text);
+  const stored = (await app.api(path)).data;
+  assert.deepEqual(stored.result.exercises, [{ ...actual[pull.id], position: 1 }, { ...actual[press.id], position: 2 }]);
+});
+
+test('one workout save accepts pending, adjusted and unplanned exercises atomically', async (t) => {
+  const app = openWorker(t);
+  const path = '/api/workouts/' + day;
+  const [pending, adjusted, extra] = await Promise.all(['Squat', 'Press', 'Pull-up'].map(async (name) =>
+    (await app.api('/api/workouts/exercises', add({ name }))).data.id));
+  const exercises = [
+    { exercise_id: extra, result: { outcome: 'completed', sets: [{ reps: 6 }] } },
+    { exercise_id: pending, plan: { sets: [{ reps: 8 }] } },
+    { exercise_id: adjusted, plan: { sets: [{ reps: 12 }] }, result: { outcome: 'partial', sets: [{ reps: 9 }] } },
+  ];
+  const details = { notes: 'One workout' };
+  const result = await app.rpc('tools/call', toolArgs('workouts_save_day', { day, details, exercises }));
+  assert.equal(result.isError, false, result.content[0].text);
+  const saved = (await app.api(path)).data;
+  assert.deepEqual(saved.exercise_order, [extra, pending, adjusted]);
+  assert.deepEqual(saved.plan.exercises.map(({ exercise_id }) => exercise_id), [pending, adjusted]);
+  assert.deepEqual(saved.result.exercises.map(({ exercise_id }) => exercise_id), [extra, adjusted]);
+  assert.equal(saved.result.status, 'in_progress');
+  assert.equal(saved.details.notes, details.notes);
+  const invalid = await app.api(path, { method: 'PUT', body: {
+    details: { notes: 'Must not change' }, exercises: [...exercises, exercises[0]],
+  } });
+  assert.equal(invalid.status, 400);
+  assert.deepEqual((await app.api(path)).data, saved);
 });
 
 test('food batches retain order and reject workout entries', async (t) => {
@@ -827,12 +873,17 @@ test('record search migration indexes records saved before the upgrade', async (
   const searchMigration = migrations.findIndex(({ tag }) => tag === '0014_record_search');
   const app = openWorker(t, worker.fetch, migrations.slice(0, searchMigration));
   const { data: exercise } = await app.api('/api/workouts/exercises', add({ name: 'Разминка', format: 'hold' }));
-  assert.equal((await app.api('/api/workouts/' + day + '/plan', { method: 'PUT', body: {
-    exercises: [{ exercise_id: exercise.id, sets: [{ duration_seconds: 30 }] }],
-  } })).status, 200);
+  app.sqlite.prepare('INSERT INTO workout_days (owner_id, day, plan) VALUES (?, ?, ?)')
+    .run('test-owner', day, JSON.stringify({
+      start_time: '18:30', duration_minutes: 30, notes: 'Legacy notes',
+      exercises: [{ exercise_id: exercise.id, name: exercise.name, format: 'hold', sets: [{ duration_seconds: 30 }] }],
+    }));
   assert.equal((await app.api('/api/nutrition', add({ ...food, day }))).status, 201);
   assert.equal((await app.api('/api/jobs/profiles', add({ name: 'IT', description: 'Support', active: true }))).status, 201);
-  app.sqlite.exec(migrations[searchMigration].sql);
+  for (const { sql } of migrations.slice(searchMigration)) app.sqlite.exec(sql);
+  assert.deepEqual((await app.api('/api/workouts/' + day)).data.details, {
+    start_time: '18:30', duration_minutes: 30, notes: 'Legacy notes',
+  });
 
   for (const [name, query] of [
     ['nutrition_list_meals', 'oatm'],

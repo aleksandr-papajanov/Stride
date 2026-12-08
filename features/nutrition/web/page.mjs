@@ -3,8 +3,7 @@ import { renderTemplate } from '../../../platform/web/assets.mjs';
 import { renderCalendar } from '../../../platform/web/components/calendar.mjs';
 import { renderCatalogPicker } from '../../../platform/web/components/catalog-picker.mjs';
 import { renderBackControl } from '../../../platform/web/components/back-control.mjs';
-import { renderEditorList } from '../../../platform/web/components/editor-list.mjs';
-import { renderNutrientSummary } from '../../../platform/web/components/nutrient-summary.mjs';
+import { renderEditorList, renderEditorRows } from '../../../platform/web/components/editor-list.mjs';
 import { calorieLimits, gramsLimit, mealKind, mealNameLimit, nutritionApiPath } from '../contract.mjs';
 import { catalogNameLimit } from '../catalog/contract.mjs';
 
@@ -18,7 +17,10 @@ export const nutritionPage = {
     const [page, calendar] = await Promise.all([read('diary.html'), renderCalendar('Nutrition calendar')]);
     return renderTemplate(page, {
       calendar, api: nutritionApiPath, kind: mealKind,
-      nutrientSummary: renderNutrientSummary({ context: 'mealWeight(entry)', values: 'nutrientLabels(entry.details.nutrition)' }),
+      mealRows: renderEditorRows({
+        each: 'entry in dailyEntries', key: 'entry.id', label: 'entry.name', show: 'loaded', className: 'meal-list',
+        nutrients: { context: 'mealWeight(entry)', values: 'nutrientLabels(entry.details.nutrition)' },
+      }),
     });
   },
 };
@@ -43,7 +45,7 @@ export const nutritionEditPage = {
           empty: { show: 'showEmpty', binding: 'emptyLabel' },
           rows: {
             each: 'entry in sectionEntries', key: 'entry.id', selected: 'editId === entry.id', disabled: 'busy',
-            select: 'edit(entry)', label: 'entry.name',
+            select: 'edit(entry)', label: 'entry.name', nutrients: false,
             remove: { label: 'deleteLabel(entry)', action: 'deleteEntry(entry)' },
           },
         }),

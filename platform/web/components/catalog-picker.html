@@ -13,14 +13,5 @@
     </div>
   </div>
   <p class="page-status" role="status" x-show="searchMessage" x-text="searchMessage"></p>
-  <ul class="editor-rows" x-ref="results" :aria-busy="searching" x-show="results.length">
-    <template x-for="item in results" :key="item.id">
-      <li>
-        <button class="row-select" type="button" :disabled="pickerDisabled" @click="choose(item)">
-          <strong x-text="item.name"></strong>
-          <small x-show="item.verified">Nutrition verified</small>
-        </button>
-      </li>
-    </template>
-  </ul>
+  {{results}}
 </div>

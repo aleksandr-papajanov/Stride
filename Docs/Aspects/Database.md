@@ -7,6 +7,8 @@ Stride использует Cloudflare D1 через привязку `DB` в [�
 | `stride_nutrition_entries` | Порции и снимки КБЖУ. Прямые запросы находятся в [репозитории питания](../../features/nutrition/repository.mjs) |
 | `stride_nutrition_products`, `stride_nutrition_recipes` | Каталоги пользователя. Рецепт хранит текст, вес готового блюда, ингредиенты и их рассчитанный состав |
 | `workout_days`, `workout_exercises` | Один план и результат на дату, каталог упражнений. Доступ через [репозиторий тренировок](../../features/workouts/repository.mjs) |
+| `workout_days.details` | Общие время начала, длительность и заметки тренировочного дня. [Миграция 0015](../../drizzle/0015_workout_day_details.sql) добавляет поле к уже сохранённым дням |
+| `workout_days.exercise_order` | Общий порядок упражнений в редакторе тренировки. [Миграция 0016](../../drizzle/0016_workout_exercise_order.sql) добавляет поле. Для старых дней порядок выводится из сохранённых списков |
 | `stride_activity_entries` | Представление двух таблиц для [сводки](../../features/overview/repository.mjs) и проверки ключей создания |
 | `stride_creation_operations` | Ключ операции создания владельца, хеш нормализованного пакета, исходное число добавленных строк и идентификатор попытки |
 | `job_profiles`, `job_vacancies` | Профили с CV и история вакансий владельца. Создаются [миграцией поиска работы](../../drizzle/0008_job_search.sql) |

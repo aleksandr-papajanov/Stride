@@ -8,6 +8,7 @@ const write = { readOnlyHint: false, idempotentHint: true, openWorldHint: false 
 const id = { type: 'string', pattern: uuidPattern };
 const name = { type: 'string', minLength: 1, maxLength: exerciseNameLimit };
 const notes = { type: 'string', maxLength: noteLimit };
+const position = { type: 'integer', minimum: 1, maximum: exerciseLimit, description: 'One-based position in this phase. Omit to use the array index.' };
 const status = { type: 'string', enum: resultStatuses };
 const nullable = (schema) => ({ anyOf: [schema, { type: 'null' }] });
 const fields = (properties, required) => ({ ...objectSchema(properties), required });
@@ -23,20 +24,24 @@ const sets = {
     }),
   },
 };
+const sharedDetails = fields({
+  start_time: nullable({ type: 'string', pattern: timePattern }),
+  duration_minutes: nullable({ type: 'integer', minimum: durationLimits.min, maximum: durationLimits.max }),
+  notes,
+}, []);
 
 function workoutInput(result) {
   const exercises = {
     type: 'array', maxItems: exerciseLimit, items: fields(
-      { exercise_id: id, format, sets, notes, ...result && { outcome: status } },
+      { exercise_id: id, position, format, sets, notes, ...result && { outcome: status } },
       ['exercise_id', 'sets', ...result ? ['outcome'] : []],
     ),
   };
   return fields({
     day: daySchema,
-    start_time: nullable({ type: 'string', pattern: timePattern }),
-    duration_minutes: nullable({ type: 'integer', minimum: durationLimits.min, maximum: durationLimits.max }),
+    ...sharedDetails.properties,
+    details: { ...sharedDetails, description: 'Shared workout metadata for both phases.' },
     exercises,
-    notes,
     ...result && { status: { type: 'string', enum: workoutResultStatuses } },
   }, ['day', 'exercises', ...result ? ['status'] : []]);
 }
@@ -64,6 +69,28 @@ export const workoutsTools = [
   }),
   writePhase('plan', 'Set workout plan', 'Replaces the plan for one day. Provide each exercise’s sets using the fields for its format.'),
   writePhase('result', 'Record workout result', 'Replaces the outcome for one day, keeping the plan. Use partial for unfinished workouts and skipped with an empty exercise list to record a missed workout.'),
+  apiTool(workoutsApiPath, {
+    name: 'workouts_save_day', title: 'Save a workout',
+    description: 'Saves shared details and all exercises for one date in one operation. Read the day first when editing. An exercise can have planned sets, recorded sets or both. Array order sets the workout order.',
+    annotations: write,
+    inputSchema: fields({
+      day: daySchema, details: sharedDetails, skipped: { type: 'boolean' },
+      exercises: { type: 'array', maxItems: exerciseLimit * 2, items: fields({
+        exercise_id: id,
+        plan: nullable(fields({ format, sets, notes }, ['sets'])),
+        result: nullable(fields({ format, sets, notes, outcome: status }, ['sets', 'outcome'])),
+      }, ['exercise_id']) },
+    }, ['day', 'details', 'exercises']),
+  }, (request, { day, ...workout }) => request(dayPath(day), 'PUT', workout)),
+  apiTool(workoutsApiPath, {
+    name: 'workouts_reorder_exercises', title: 'Reorder workout exercises',
+    description: 'Reorders one saved phase using the complete list of exercise IDs in the desired order. Preserves sets, notes and outcomes.',
+    annotations: write,
+    inputSchema: objectSchema({
+      day: daySchema, phase: { type: 'string', enum: ['plan', 'result'] },
+      exercise_ids: { type: 'array', uniqueItems: true, maxItems: exerciseLimit, items: id },
+    }),
+  }, (request, { day, phase, exercise_ids }) => request(dayPath(day) + '/order', 'PATCH', { phase, exercise_ids })),
   apiTool(workoutsApiPath, {
     name: 'workouts_move_day', title: 'Move a workout to another day',
     description: 'Moves the saved plan and result together, preserving their details. An occupied destination is rejected.',
