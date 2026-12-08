@@ -326,7 +326,7 @@ small.nutrient-summary {
 .diary-edit { display: flex; width: 100%; min-height: var(--action-size); margin-top: var(--space-4); font-size: var(--text-body); }
 
 /* Calendars */
-.calendar-panel { --day-gap: clamp(.125rem, .85vw, var(--space-3)); }
+.calendar-panel { --day-gap: clamp(.125rem, .85vw, var(--space-3)); touch-action: pan-y pinch-zoom; }
 .calendar-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }
 .calendar-heading strong { color: var(--color-secondary); font-size: var(--text-label); }
 .calendar-heading .text-button { margin-inline-start: auto; padding-inline: var(--space-2); }

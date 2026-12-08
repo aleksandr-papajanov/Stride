@@ -162,6 +162,8 @@ test('browser plans a workout next week and records a partial result with separa
 
     await page.goto('/workouts?day=2099-12-02');
     await page.getByRole('button', { name: 'Next week' }).click();
+    assert.equal(new URL(page.url()).searchParams.get('day'), '2099-12-02');
+    await page.getByRole('region', { name: 'Workout calendar' }).getByRole('button', { name: /December 9, 2099/ }).click();
     assert.equal(new URL(page.url()).searchParams.get('day'), day);
     await page.getByRole('link', { name: 'Add workout' }).click();
     const form = page.getByRole('form', { name: 'Workout' });
@@ -396,7 +398,7 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
   const { origin, ...contextOptions } = await startTestSite(t);
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: origin, ...contextOptions });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, baseURL: origin, ...contextOptions });
   const page = await context.newPage();
   page.setDefaultTimeout(7500);
   const errors = [];
@@ -426,12 +428,43 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
     assert.equal(await submenu.getByRole('link', { name: 'Diary' }).getAttribute('aria-current'), 'page');
     const calendar = page.getByRole('region', { name: 'Nutrition calendar' });
     const calendarDays = calendar.locator('.calendar-day');
+    const currentDay = calendar.locator('[aria-current=date]');
+    const edit = page.getByRole('link', { name: 'Edit', exact: true });
     await calendarDays.last().waitFor();
     assert.deepEqual(await calendarDays.locator('strong').allTextContents(), ['7', '8', '9', '10', '11', '12', '13']);
+    await edit.waitFor();
     await calendar.getByRole('button', { name: 'Previous week' }).click();
-    assert.equal(await calendarDays.first().locator('strong').textContent(), '30');
+    await calendarDays.first().getByText('30', { exact: true }).waitFor();
+    assert.equal(await currentDay.count(), 0);
+    assert.equal(new URL(page.url()).searchParams.get('day'), '2026-12-09');
+    assert.equal(await edit.getAttribute('href'), '/nutrition/edit?day=2026-12-09');
+
+    const touch = await context.newCDPSession(page);
+    const swipe = async (direction) => {
+      const { x, y, width, height } = await calendar.locator('.calendar-days').boundingBox();
+      const start = x + width * (direction < 0 ? 0.8 : 0.2);
+      const step = direction * width * 0.2;
+      const center = y + height / 2;
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: start, y: center }] });
+      for (let i = 1; i <= 3; i++) {
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start + step * i, y: center }] });
+      }
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    await swipe(-1);
+    await currentDay.getByText('9', { exact: true }).waitFor();
+    await swipe(1);
+    await calendarDays.first().getByText('30', { exact: true }).waitFor();
+    assert.equal(await currentDay.count(), 0);
+    assert.equal(new URL(page.url()).searchParams.get('day'), '2026-12-09');
+    await touch.detach();
+
+    await calendar.getByRole('button', { name: /Tuesday, December 1, 2026/ }).click();
+    await currentDay.getByText('1', { exact: true }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('day'), '2026-12-01');
     await calendar.getByRole('button', { name: 'Next week' }).click();
-    assert.equal(await calendar.locator('[aria-current=date] strong').textContent(), '9');
+    await calendar.getByRole('button', { name: /Wednesday, December 9, 2026/ }).click();
+    await currentDay.getByText('9', { exact: true }).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
 
     await submenu.getByRole('link', { name: 'Products' }).click();

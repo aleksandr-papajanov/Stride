@@ -13,6 +13,11 @@ Alpine.data('dateView', () => ({
   entries: [],
   totals: {},
   day: dateKey(new Date()),
+  previewDay: null,
+  previewTotals: {},
+  weekBusy: false,
+  weekError: '',
+  swipeStart: null,
   busy: false,
   loaded: false,
   message: '',
@@ -47,7 +52,11 @@ Alpine.data('dateView', () => ({
   },
 
   get calendarDates() {
-    return calendarWeek(this.day);
+    return calendarWeek(this.previewDay ?? this.day);
+  },
+
+  get calendarDisabled() {
+    return this.busy || this.weekBusy;
   },
 
   get calendarLabel() {
@@ -56,9 +65,10 @@ Alpine.data('dateView', () => ({
   },
 
   get calendarTiles() {
+    const totals = this.previewDay ? this.previewTotals : this.totals;
     return this.calendarDates.map((date) => {
       const day = dateKey(date);
-      const summary = this.totals[day]?.[this.weekKind];
+      const summary = totals[day]?.[this.weekKind];
       return {
         day,
         label: fullDate.format(date) + (summary?.statusLabel ? ', ' + summary.statusLabel : ''),
@@ -71,10 +81,52 @@ Alpine.data('dateView', () => ({
     });
   },
 
-  shiftWeek(direction) {
-    const date = dateObject(this.day);
-    date.setDate(date.getDate() + 7 * direction);
-    this.selectDay(dateKey(date));
+  async shiftWeek(direction) {
+    if (this.calendarDisabled) return;
+    const dates = this.calendarDates;
+    const date = direction < 0 ? dates[0] : dates.at(-1);
+    date.setDate(date.getDate() + direction);
+    const nextDay = dateKey(date);
+    if (!parseCalendarDay(nextDay)) return;
+    const nextWeek = calendarWeek(nextDay);
+    this.weekError = '';
+    if (nextWeek.some((tile) => dateKey(tile) === this.day)) {
+      this.previewDay = null;
+      this.previewTotals = {};
+      return;
+    }
+
+    this.weekBusy = true;
+    try {
+      const { totals } = await this.requestWeek(nextWeek);
+      this.previewTotals = totals;
+      this.previewDay = nextDay;
+    } catch (error) {
+      this.weekError = error.message;
+    } finally {
+      this.weekBusy = false;
+    }
+  },
+
+  startCalendarSwipe(event) {
+    const touch = event.touches.length === 1 ? event.touches[0] : null;
+    this.swipeStart = touch ? { x: touch.clientX, y: touch.clientY, id: touch.identifier } : null;
+  },
+
+  cancelCalendarSwipe() {
+    this.swipeStart = null;
+  },
+
+  endCalendarSwipe(event) {
+    const start = this.swipeStart;
+    this.cancelCalendarSwipe();
+    const touch = event.changedTouches[0];
+    if (!start || touch?.identifier !== start.id) return;
+    const x = touch.clientX - start.x;
+    const y = touch.clientY - start.y;
+    if (Math.abs(x) < 45 || Math.abs(x) < Math.abs(y) * 1.5) return;
+    if (event.cancelable) event.preventDefault();
+    this.shiftWeek(x < 0 ? 1 : -1);
   },
 
   dayHref(path) {
@@ -82,7 +134,10 @@ Alpine.data('dateView', () => ({
   },
 
   selectDay(value) {
-    if (this.busy || !parseCalendarDay(value)) return;
+    if (this.calendarDisabled || !parseCalendarDay(value)) return;
+    this.previewDay = null;
+    this.previewTotals = {};
+    this.weekError = '';
     if (this.day === value) return;
     this.entries = [];
     this.totals = {};
@@ -112,12 +167,15 @@ Alpine.data('dateView', () => ({
   },
 
 
-  async refresh() {
-    this.loaded = false;
-    const dates = this.calendarDates;
+  requestWeek(dates) {
     const from = dateKey(dates[0]);
     const to = dateKey(dates.at(-1));
-    const { entries, totals } = await this.client('/view?' + new URLSearchParams({ from, to }));
+    return this.client('/view?' + new URLSearchParams({ from, to }));
+  },
+
+  async refresh() {
+    this.loaded = false;
+    const { entries, totals } = await this.requestWeek(calendarWeek(this.day));
     this.entries = entries;
     this.totals = totals;
     this.loaded = true;
