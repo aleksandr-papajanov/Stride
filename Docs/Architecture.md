@@ -8,6 +8,7 @@
 | [features/nutrition](../features/nutrition/) | Учёт питания, расчёт КБЖУ, каталоги продуктов и рецептов, страницы, таблицы, API и инструменты MCP |
 | [features/workouts](../features/workouts/) | Каталог упражнений, планы и результаты по датам, подходы, страницы, API и MCP |
 | [features/jobs](../features/jobs/) | Профили поиска работы и CV, история и статусы найденных вакансий |
+| [features/vocabulary](../features/vocabulary/) | Колоды, карточки, расписание повторений, веб-интерфейс и MCP |
 | [features/overview](../features/overview/) | Общая сводка и пакетное добавление порций |
 | [platform](../platform/) | HTTP и MCP, шаблон страницы с календарём, проверка общих форматов и транзакционные записи ключей повтора |
 | [drizzle](../drizzle/) | Миграции общей базы D1, применяемые Sites |

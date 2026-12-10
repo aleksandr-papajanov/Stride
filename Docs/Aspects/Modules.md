@@ -9,6 +9,7 @@
 | Продукты и рецепты | `/nutrition/products` и `/nutrition/recipes` | `/api/nutrition/products` и `/api/nutrition/recipes` | [features/nutrition/catalog](../../features/nutrition/catalog/) |
 | Тренировки | `/workouts`, `/workouts/exercises` | `/api/workouts` | [features/workouts](../../features/workouts/) |
 | Поиск работы | `/jobs`, `/jobs/profiles` | `/api/jobs` | [features/jobs](../../features/jobs/) |
+| Словарь | `/vocabulary`, `/vocabulary/words`, `/vocabulary/decks` | `/api/vocabulary` | [features/vocabulary](../../features/vocabulary/) |
 
 Новая фича подключает свои HTTP-маршруты и инструменты MCP в [Worker](../../app/worker.mjs). Репозиторий с данными владельца подключается в [`DbContext`](../../app/db-context.mjs). Страницы добавляются к [веб-сборке](../../scripts/build.mjs) как объекты с путём, заголовком и функцией `renderPage`. Фича с собственным браузерным кодом подключается через [точку входа браузера](../../app/browser.mjs).
 

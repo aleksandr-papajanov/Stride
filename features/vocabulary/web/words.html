@@ -1,0 +1,58 @@
+<main x-data="vocabularyWords">
+  <h1>Words</h1>
+  {{feedback}}
+  <div class="section-stack">
+    {{deckPicker}}
+    <div class="load-slot" data-loading="true" x-show="loadingDecks" aria-hidden="true"></div>
+    <p x-cloak x-show="!loadingDecks && !deckId && !error">No decks yet. <a href="/vocabulary/decks">Create a deck</a>.</p>
+    <div class="section-stack" x-cloak x-show="deckId">
+      <form class="editor-form form-controls" @submit.prevent="filterWords">
+        <label>Search words <input type="search" x-model="query" maxlength="{{listQueryLimit}}"></label>
+        <label>Progress
+          <select x-model="status">
+            <option value="">All words</option>
+            <option value="due">Due</option>
+            <option value="new">New</option>
+            <option value="learning">Learning</option>
+            <option value="learned">Learned</option>
+          </select>
+        </label>
+        <div class="form-actions"><button type="submit" class="button" :disabled="busy">Apply filters</button></div>
+      </form>
+      <div class="split-editor">
+        <div class="section-stack">
+          {{wordList}}
+          <div class="form-actions" x-show="page > 1 || hasMore">
+            <button type="button" class="button" @click="previousPage" :disabled="busy || page <= 1">Previous</button>
+            <span x-text="page"></span>
+            <button type="button" class="button" @click="nextPage" :disabled="busy || !hasMore">Next</button>
+          </div>
+        </div>
+        <form class="editor-form form-controls" x-show="wordForm" @submit.prevent="saveWord">
+          <h2 x-text="wordTitle"></h2>
+          <label>Word or phrase <input x-model="draft.term" required maxlength="{{term}}"></label>
+          <label>Translation <input x-model="draft.translation" required maxlength="{{translation}}"></label>
+          <label>Examples, one per line
+            <textarea x-model="draft.examples" required rows="5"></textarea>
+          </label>
+          <label>Destination deck
+            <select x-model="draft.deck_id" required>
+              <template x-for="deck in decks" :key="deck.id">
+                <option :value="deck.id" :selected="deck.id === draft.deck_id" x-text="deck.name"></option>
+              </template>
+            </select>
+          </label>
+          <div class="form-actions" x-show="draft.id">
+            {{progress}}
+            <span x-text="nextReview"></span>
+          </div>
+          <div class="form-actions">
+            <button class="button button-primary" type="submit" :disabled="busy">Save word</button>
+            <button class="button" type="button" @click="closeWordForm" :disabled="busy">Cancel</button>
+            <button class="text-button" type="button" x-show="draft.id" @click="removeWord" :disabled="busy">Delete word</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</main>

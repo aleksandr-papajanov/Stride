@@ -1,0 +1,18 @@
+<main x-data="vocabularyDecks">
+  <h1>Decks</h1>
+  {{feedback}}
+  <div class="section-stack">
+    <div class="split-editor">
+      {{deckList}}
+      <form class="editor-form form-controls" x-cloak x-show="deckForm" @submit.prevent="saveDeck">
+        <h2 x-text="deckTitle"></h2>
+        <label>Deck name <input x-model="deckName" required maxlength="{{deckNameLimit}}"></label>
+        <div class="form-actions">
+          <button type="submit" class="button button-primary" :disabled="busy">Save deck</button>
+          <button type="button" class="button" @click="closeDeckForm" :disabled="busy">Cancel</button>
+          <button type="button" class="text-button" x-show="editingDeck" @click="removeDeck" :disabled="busy">Delete deck</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</main>

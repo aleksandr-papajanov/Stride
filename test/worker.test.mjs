@@ -896,3 +896,79 @@ test('record search migration indexes records saved before the upgrade', async (
     assert.equal(JSON.parse(result.content[0].text).entries.length, 1, name);
   }
 });
+
+test('vocabulary shares decks, deduplicated cards and interval progress across HTTP and MCP', async (t) => {
+  const app = openWorker(t);
+  const base = '/api/vocabulary';
+  const success = async (name, args) => {
+    const result = await app.rpc('tools/call', toolArgs('vocabulary_' + name, args));
+    assert.equal(result.isError, false, result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  };
+  const { tools } = await app.rawRpc('tools/list');
+  const list = tools.find(({ name }) => name === 'vocabulary_list_words');
+  assert.deepEqual(list.inputSchema.required, ['deck_id', 'task_id']);
+
+  const deck = await success('add_deck', { name: 'Swedish' });
+  const { data: destination } = await app.api(base + '/decks', add({ name: 'Travel' }));
+  const words = base + '/decks/' + deck.id + '/words';
+  const input = {
+    term: 'Åka tåg', translation: 'Ехать поездом',
+    examples: ['Vi ska åka tåg till Malmö.', 'Hon brukar åka tåg.'],
+  };
+  const mixed = await app.api(words, add({ entries: [input, { ...input, examples: [] }] }));
+  assert.equal(mixed.status, 400);
+  const saved = await success('add_words', {
+    deck_id: deck.id, entries: [input, { ...input, term: 'A\u030AKa   TÅG', translation: 'Duplicate' }],
+  });
+  assert.equal(saved.added, 1);
+  assert.equal(saved.skipped, 1);
+  const [word] = saved.entries;
+  const path = base + '/words/' + word.id;
+  assert.equal(word.status, 'new');
+  assert.equal(word.level, 0);
+  assert.deepEqual(word.examples, input.examples);
+  assert.deepEqual((await success('list_words', { deck_id: deck.id, q: 'ПОЕЗД', status: 'due' })).entries, [word]);
+  assert.deepEqual((await app.api(base + '/decks')).data.entries.find(({ id }) => id === deck.id), {
+    ...deck, total: 1, due: 1, new: 1, learning: 0, learned: 0,
+  });
+
+  assert.equal((await app.api(words, { owner: 'other' })).status, 404);
+  assert.equal((await app.api(words, { ...add({ entries: [input] }), owner: 'other' })).status, 404);
+  assert.equal((await app.api(path, { owner: 'other' })).status, 404);
+  assert.equal((await app.api(path + '/review', { ...add({ rating: 'good', review_count: 0 }), owner: 'other' })).status, 404);
+  assert.equal((await app.api(base + '/decks', { owner: '' })).status, 401);
+
+  const first = await success('review_word', { id: word.id, rating: 'again', review_count: 0 });
+  assert.equal(first.interval_minutes, 10);
+  assert.equal(first.review_count, 1);
+  assert.equal(first.status, 'learning');
+  assert.equal(first.level, 1);
+  assert.ok(Date.parse(first.due_at) > Date.now());
+  assert.equal((await app.api(path + '/review', add({ rating: 'easy', review_count: 1 }))).status, 409);
+  assert.deepEqual((await app.api(words + '?status=due')).data.entries, []);
+
+  for (const [count, interval] of [[1, 4], [2, 12], [3, 36]]) {
+    app.sqlite.prepare('UPDATE vocabulary_words SET due_at = 0 WHERE id = ?').run(word.id);
+    const outcomes = await Promise.all([
+      app.api(path + '/review', add({ rating: 'easy', review_count: count })),
+      app.api(path + '/review', add({ rating: 'easy', review_count: count })),
+    ]);
+    assert.deepEqual(outcomes.map(({ status }) => status).sort(), [200, 409]);
+    assert.equal(outcomes.find(({ status }) => status === 200).data.interval_minutes, interval * 1440);
+  }
+  assert.equal((await success('list_words', { deck_id: deck.id, status: 'learned' })).entries[0].id, word.id);
+
+  const replay = await success('add_words', { deck_id: deck.id, entries: [input] });
+  assert.deepEqual(replay, { added: 0, skipped: 1, entries: [] });
+  const moved = await success('update_word', { ...input, id: word.id, deck_id: destination.id, translation: 'Ездить поездом' });
+  assert.equal(moved.status, 'learned');
+  assert.equal(moved.level, 5);
+  assert.equal(moved.review_count, 4);
+  assert.deepEqual((await app.api(words)).data.entries, []);
+  assert.deepEqual((await app.api(path)).data, moved);
+
+  await success('update_deck', { deck_id: destination.id, name: 'Swedish travel' });
+  await success('delete_deck', { deck_id: destination.id });
+  assert.equal((await app.api(path)).status, 404);
+});

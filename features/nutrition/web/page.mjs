@@ -12,6 +12,7 @@ const read = (file) => readFile(new URL(file, import.meta.url), 'utf8');
 export const nutritionPage = {
   path: '/nutrition',
   title: 'Nutrition',
+  icon: 'restaurant',
   submenuTitle: 'Diary',
   async renderPage() {
     const [page, calendar] = await Promise.all([read('diary.html'), renderCalendar('Nutrition calendar')]);

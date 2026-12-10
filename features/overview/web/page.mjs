@@ -10,6 +10,7 @@ function options(labels) {
 export const overviewPage = {
   path: '/',
   title: 'Overview',
+  icon: 'dashboard',
   async renderPage() {
     const [page, journal, fields] = await Promise.all(['overview.html', '../../journal/web/journal.html', '../../journal/web/filters.html']
       .map((file) => readFile(new URL(file, import.meta.url), 'utf8')));

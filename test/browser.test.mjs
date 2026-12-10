@@ -422,7 +422,14 @@ test('nutrition UI builds a recipe and logs manual, product and recipe portions'
   try {
     await page.goto('/nutrition?day=2026-12-09');
     const primary = page.getByRole('navigation', { name: 'Main menu' });
-    assert.deepEqual(await primary.getByRole('link').allTextContents(), ['Overview', 'Nutrition', 'Workouts', 'Jobs']);
+    const sections = ['Overview', 'Nutrition', 'Workouts', 'Jobs', 'Vocabulary'];
+    const links = primary.getByRole('link');
+    assert.deepEqual(await links.evaluateAll((items) => items.map((item) => item.getAttribute('aria-label'))), sections);
+    for (const section of sections) {
+      await primary.getByRole('link', { name: section, exact: true }).locator('.material-symbol').waitFor();
+    }
+    const navRows = await links.evaluateAll((items) => Array.from(new Set(items.map((item) => item.offsetTop))));
+    assert.equal(navRows.length, 1);
     const submenu = page.getByRole('navigation', { name: 'Nutrition — submenu' });
     assert.deepEqual(await submenu.getByRole('link').allTextContents(), ['Diary', 'Products', 'Recipes', 'Settings']);
     assert.equal(await submenu.getByRole('link', { name: 'Diary' }).getAttribute('aria-current'), 'page');
@@ -1001,7 +1008,10 @@ test('mobile pages reserve their layout and support installation, theme switchin
   const root = page.locator('html');
   assert.equal(await root.evaluate((el) => getComputedStyle(el).colorScheme), 'dark');
   const darkCanvas = await root.evaluate((el) => getComputedStyle(el).backgroundColor);
-  const brandBounds = await page.getByRole('link', { name: 'Stride overview' }).boundingBox();
+  const brand = page.locator('.header-brand .brand');
+  assert.equal(await brand.textContent(), '▰ Stride');
+  assert.equal(await brand.evaluate((element) => element.closest('a') === null && element.tabIndex === -1), true);
+  const brandBounds = await brand.boundingBox();
   const reloadBounds = await reload.boundingBox();
   const themeBounds = await theme.boundingBox();
   assert.ok(reloadBounds.x >= brandBounds.x + brandBounds.width && themeBounds.x >= reloadBounds.x + reloadBounds.width);
@@ -1021,4 +1031,89 @@ test('mobile pages reserve their layout and support installation, theme switchin
   assert.equal(await root.evaluate((el) => getComputedStyle(el).backgroundColor), darkCanvas);
   assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'),
     await root.evaluate((el) => getComputedStyle(el).getPropertyValue('--color-canvas').trim()));
+});
+
+test('vocabulary manages a deck and reviews a card on mobile', { timeout: 60000 }, async (t) => {
+  const { origin, ...options } = await startTestSite(t, { localOnly: true });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ baseURL: origin, viewport: { width: 390, height: 844 }, ...options });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Vocabulary' }).click();
+  const submenu = page.getByRole('navigation', { name: 'Vocabulary — submenu' });
+  assert.deepEqual(await submenu.getByRole('link').allTextContents(), ['Review', 'Words', 'Decks']);
+  await page.getByRole('link', { name: 'Create a deck' }).click();
+  await page.getByRole('button', { name: 'Add deck' }).click();
+  await page.getByLabel('Deck name').fill('Swedish');
+  await page.getByRole('button', { name: 'Save deck' }).click();
+  await page.getByText('Deck saved.').waitFor();
+  await page.getByRole('button', { name: 'Add deck' }).click();
+  await page.getByLabel('Deck name').fill('English');
+  await page.getByRole('button', { name: 'Save deck' }).click();
+  await page.getByText('Deck saved.').waitFor();
+  await page.getByRole('button', { name: /Swedish/ }).click();
+  await submenu.getByRole('link', { name: 'Words', exact: true }).click();
+  await page.getByRole('button', { name: 'Add word' }).click();
+  assert.equal(await page.getByLabel('Deck', { exact: true }).locator('option:checked').innerText(), 'Swedish');
+  await page.getByLabel('Word or phrase').fill('fika');
+  await page.getByLabel('Translation').fill('coffee break');
+  await page.getByLabel('Examples, one per line').fill('Ska vi fika?\nVi tar en fika.');
+  await page.getByRole('button', { name: 'Save word' }).click();
+
+  await page.getByText('Word saved.').waitFor();
+  await submenu.getByRole('link', { name: 'Review', exact: true }).click();
+  const review = page.getByRole('region', { name: 'Review', exact: true });
+  await review.getByText('1 due · 1 new · 0 learning · 0 learned').waitFor();
+  await review.getByRole('button', { name: 'Review due words' }).click();
+  await review.getByRole('heading', { name: 'fika' }).waitFor();
+  assert.equal(await review.getByText('coffee break').isVisible(), false);
+  const newProgress = review.getByRole('img', { name: 'Level 0/5 · New' });
+  await newProgress.waitFor();
+  assert.equal(await newProgress.locator('[data-filled="false"]').count(), 5);
+  const good = review.getByRole('button', { name: 'Good', exact: true });
+  assert.equal(await good.isVisible(), true);
+  assert.equal(await good.isEnabled(), true);
+  const card = review.locator('.vocabulary-flashcard');
+  const frontBounds = await card.boundingBox();
+  await review.getByRole('button', { name: 'Show answer' }).press('Enter');
+  await review.getByRole('heading', { name: 'coffee break' }).waitFor();
+  assert.equal(await card.getAttribute('data-revealed'), 'true');
+  assert.equal((await card.boundingBox()).height, frontBounds.height);
+  await review.getByText('Ska vi fika?').waitFor();
+  await review.getByText('Vi tar en fika.').waitFor();
+  await review.getByRole('button', { name: 'Hide answer' }).click();
+  await review.getByText('coffee break').waitFor({ state: 'hidden' });
+  assert.equal(await card.getAttribute('data-revealed'), 'false');
+  await good.click();
+  await review.getByText('0 due · 0 new · 1 learning · 0 learned').waitFor();
+
+  await page.reload();
+  await review.getByText('0 due · 0 new · 1 learning · 0 learned').waitFor();
+  await submenu.getByRole('link', { name: 'Words', exact: true }).click();
+  const row = page.getByRole('button', { name: /fika/ });
+  const rowProgress = row.locator('.vocabulary-word-progress[aria-label="Level 2/5 · Learning"]');
+  await rowProgress.waitFor();
+  assert.equal(await rowProgress.locator('[data-filled="true"]').count(), 2);
+  assert.equal(await rowProgress.locator('[data-filled="false"]').count(), 3);
+  await row.click();
+  const editor = page.locator('form').filter({ has: page.getByRole('heading', { name: 'Edit word' }) });
+  await editor.getByRole('img', { name: 'Level 2/5 · Learning' }).waitFor();
+  await editor.getByText(/Next review/).waitFor();
+  assert.equal(await page.getByLabel('Translation').inputValue(), 'coffee break');
+  await page.getByLabel('Translation').fill('coffee and a snack');
+  await page.getByRole('button', { name: 'Save word' }).click();
+  await page.getByText('Word saved.').waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+
+  await submenu.getByRole('link', { name: 'Decks', exact: true }).click();
+  await page.getByRole('button', { name: /Swedish/ }).click();
+  await page.getByRole('button', { name: 'Delete deck' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByText('Deck deleted.').waitFor();
+  assert.equal(await page.getByRole('button', { name: /Swedish/ }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: /English/ }).count(), 1);
+  assert.deepEqual(errors, []);
 });

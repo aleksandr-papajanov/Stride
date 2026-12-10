@@ -1,0 +1,47 @@
+<main x-data="vocabularyReview">
+  <h1>Review</h1>
+  {{feedback}}
+  <div class="section-stack">
+    {{deckPicker}}
+    <div class="load-slot" data-loading="true" x-show="loadingDecks" aria-hidden="true"></div>
+    <p x-cloak x-show="!loadingDecks && !deckId && !error">No decks yet. <a href="/vocabulary/decks">Create a deck</a>.</p>
+    <section class="editor-form form-controls" aria-label="Review" x-cloak x-show="deckId">
+      <p x-text="deckSummary"></p>
+      <div class="form-actions" x-show="!card">
+        <button type="button" class="button button-primary" @click="startReview" :disabled="busy">Review due words</button>
+      </div>
+      <template x-if="card">
+        <div class="vocabulary-review-card">
+          <div class="vocabulary-flashcard" data-revealed="false" :data-revealed="answerExpanded">
+            <div class="vocabulary-flashcard-faces">
+              <div class="vocabulary-flashcard-face" :aria-hidden="answerExpanded">
+                <div class="vocabulary-flashcard-content">
+                  <h2 x-text="card.term"></h2>
+                </div>
+                <span class="vocabulary-flashcard-hint" aria-hidden="true">Show answer ↻</span>
+              </div>
+              <div class="vocabulary-flashcard-face vocabulary-flashcard-answer" id="vocabulary-answer" aria-hidden="true" :aria-hidden="answerHidden">
+                <div class="vocabulary-flashcard-content">
+                  <h2 x-text="card.translation"></h2>
+                  <ul>
+                    <template x-for="example in card.examples">
+                      <li x-text="example"></li>
+                    </template>
+                  </ul>
+                </div>
+                <span class="vocabulary-flashcard-hint" aria-hidden="true">Hide answer ↻</span>
+              </div>
+            </div>
+            <button type="button" class="vocabulary-flashcard-toggle" @click="toggleAnswer"
+              aria-controls="vocabulary-answer" :aria-expanded="answerExpanded" :aria-label="answerLabel"></button>
+          </div>
+          {{progress}}
+          <div class="form-actions" role="group" aria-label="Rate recall">{{grades}}</div>
+          <div class="form-actions">
+            <button type="button" class="text-button" @click="closeReview" :disabled="busy">End review</button>
+          </div>
+        </div>
+      </template>
+    </section>
+  </div>
+</main>

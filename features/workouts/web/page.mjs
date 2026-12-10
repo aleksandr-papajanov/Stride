@@ -12,6 +12,7 @@ const reorderHandle = await readFile(new URL('../../../platform/web/components/r
 export const workoutsPage = {
   path,
   title: 'Workouts',
+  icon: 'fitness_center',
   submenuTitle: 'Diary',
   async renderPage() {
     const [page, calendar, cards] = await Promise.all([

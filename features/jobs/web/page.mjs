@@ -10,6 +10,7 @@ const path = '/jobs';
 export const jobsPage = {
   path,
   title: 'Jobs',
+  icon: 'work',
   submenuTitle: 'Vacancies',
   async renderPage() {
     const statuses = Object.entries(vacancyStatuses).map(([key, label]) => '<option value="' + key + '">' + label + '</option>').join('');

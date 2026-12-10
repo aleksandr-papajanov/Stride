@@ -1,0 +1,125 @@
+.vocabulary-review-card {
+  display: grid;
+  gap: var(--space-4);
+  width: min(100%, 42rem);
+  margin-inline: auto;
+}
+
+.vocabulary-flashcard {
+  position: relative;
+  min-inline-size: 0;
+  perspective: 80rem;
+  --flip-duration: 420ms;
+}
+
+.vocabulary-flashcard-faces {
+  display: grid;
+  transform-style: preserve-3d;
+  transition: transform var(--flip-duration) ease-in-out;
+}
+
+.vocabulary-flashcard[data-revealed="true"] .vocabulary-flashcard-faces {
+  transform: rotateY(180deg);
+}
+
+.vocabulary-flashcard-face {
+  display: grid;
+  grid-area: 1 / 1;
+  grid-template-rows: 1fr auto;
+  gap: var(--space-4);
+  min-inline-size: 0;
+  min-block-size: 15rem;
+  padding: var(--panel-padding);
+  border: 1px solid var(--color-accent-soft);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-panel);
+  text-align: center;
+  overflow-wrap: anywhere;
+  backface-visibility: hidden;
+}
+
+.vocabulary-flashcard-answer {
+  background: var(--color-surface-subtle);
+  transform: rotateY(180deg);
+}
+
+.vocabulary-flashcard-face[aria-hidden="true"] {
+  visibility: hidden;
+  transition: visibility 0s calc(var(--flip-duration) / 2);
+}
+
+.vocabulary-flashcard-content {
+  align-self: center;
+}
+
+.vocabulary-flashcard-face h2 {
+  margin: 0;
+  font: var(--weight-medium) var(--text-stat)/1.15 var(--font-display);
+}
+
+.vocabulary-flashcard-face ul {
+  width: fit-content;
+  max-width: 100%;
+  margin: var(--space-4) auto 0;
+  padding-inline-start: var(--space-6);
+  text-align: start;
+}
+
+.vocabulary-flashcard-face li + li {
+  margin-block-start: var(--space-2);
+}
+
+.vocabulary-flashcard-hint {
+  color: var(--color-secondary);
+  font-size: var(--text-label);
+}
+
+.vocabulary-flashcard-toggle {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  border-radius: var(--radius-panel);
+  background: transparent;
+}
+
+.vocabulary-flashcard:has(.vocabulary-flashcard-toggle:hover) .vocabulary-flashcard-hint {
+  text-decoration: underline;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vocabulary-flashcard { --flip-duration: 0ms; }
+}
+
+.vocabulary-word-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: max-content;
+  min-block-size: 1rem;
+  vertical-align: middle;
+}
+
+.vocabulary-word-progress > span {
+  flex: none;
+  inline-size: .5rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-muted) 28%, transparent);
+}
+
+.vocabulary-word-progress > [data-filled="true"] {
+  background: var(--color-accent);
+}
+
+@media (forced-colors: active) {
+  .vocabulary-word-progress > span {
+    forced-color-adjust: none;
+    background: GrayText;
+  }
+
+  .vocabulary-word-progress > [data-filled="true"] {
+    background: CanvasText;
+  }
+}

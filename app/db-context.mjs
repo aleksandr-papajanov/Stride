@@ -6,6 +6,7 @@ import { resolveMeal } from '../features/nutrition/meals.mjs';
 import { nutritionGoals } from '../features/nutrition/goals.mjs';
 import { mealRepository } from '../features/nutrition/repository.mjs';
 import { overviewRepository } from '../features/overview/repository.mjs';
+import { vocabularyRepository } from '../features/vocabulary/repository.mjs';
 import { workoutRepository } from '../features/workouts/repository.mjs';
 import { requireOwner } from '../platform/input.mjs';
 
@@ -22,6 +23,7 @@ export function createDbContext(db, owner) {
     goals: nutritionGoals(db, owner),
     meals: mealRepository(db, orm, owner, resolve),
     workouts: workoutRepository(db, owner),
+    vocabulary: vocabularyRepository(db, owner),
     overview: overviewRepository(db, owner),
   };
 }

@@ -12,5 +12,8 @@ import '../features/workouts/web/editor.js';
 import '../features/workouts/web/exercises.js';
 
 import '../features/jobs/web/jobs.js';
+import '../features/vocabulary/web/review.js';
+import '../features/vocabulary/web/words.js';
+import '../features/vocabulary/web/decks.js';
 
 Alpine.start();

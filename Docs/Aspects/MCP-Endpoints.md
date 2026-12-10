@@ -9,6 +9,7 @@
 | 2026-12-08 | Добавлен `workouts_reorder_exercises`. `workouts_set_plan` и `workouts_set_result` принимают `position` у упражнения. Ответы с планом или фактом возвращают явную позицию каждой строки, включая ранее сохранённые записи. |
 | 2026-12-08 | `workouts_set_plan` и `workouts_set_result` принимают необязательный объект `details` с общими деталями дня. Ответы с сохранённым тренировочным днём включают `details`. |
 | 2026-12-08 | Добавлен `workouts_save_day` для сохранения всей тренировки, включая упражнения вне плана. В ответах тренировочного дня добавлен `exercise_order`. |
+| 2026-12-10 | Добавлены инструменты `vocabulary_*` для управления колодами и словами, просмотра прогресса и записи оценок. Все используют обычный `task_id` журнала. |
 
 ## Вызов MCP
 
@@ -161,3 +162,20 @@
 Вакансия в `jobs_add_vacancies` требует ID активного профиля `profile_id`, название `title`, работодателя `employer`, место `location`, ссылку `source_url` и заметки `notes`. Если известны, передай `platsbanken_url`, `posted_on` и `deadline`. Эти поля можно изменить через `jobs_update_vacancy`. Если основная ссылка ведёт на Platsbanken, она также сохраняется как прямая ссылка. Изменение ссылки на занятую возвращает конфликт.
 
 `q` ищет по названию, работодателю и месту. `from` и `to` относятся к дате добавления по Стокгольму. `status` принимает `new`, `applied`, `rejected` или `dismissed`. `sort` принимает `recent` (по умолчанию), `oldest`, `title`, `employer`, `location` или `status`. `visibility` принимает `all` (по умолчанию), `visible` или `removed`. [Работа с профилями и вакансиями](Jobs.md).
+
+## Словарь
+
+| Инструмент | Аргументы | Результат |
+| --- | --- | --- |
+| `vocabulary_list_decks` | — | `entries` с ID, названиями и счётчиками `total`, `due`, `new`, `learning`, `learned` |
+| `vocabulary_add_deck` | `name` | Новая колода с ID |
+| `vocabulary_update_deck` | `deck_id`, `name` | Переименованная колода |
+| `vocabulary_delete_deck` | `deck_id` | ID удалённой колоды. Карточки удаляются вместе с ней |
+| `vocabulary_list_words` | `deck_id`, необ. `q`, `status`, `page` | Страница карточек. Поиск по слову и переводу. Статусы фильтра `new`, `learning`, `learned`, `due` |
+| `vocabulary_get_word` | `id` | Одна карточка с примерами и прогрессом |
+| `vocabulary_add_words` | `deck_id`, `entries` из 1–20 карточек | `added`, `skipped`, `entries` с добавленными карточками |
+| `vocabulary_update_word` | `id`, `deck_id`, `term`, `translation`, `examples` | Изменённая или перенесённая карточка с сохранённым прогрессом |
+| `vocabulary_delete_word` | `id` | ID удалённой карточки |
+| `vocabulary_review_word` | `id`, `review_count`, `rating` | Карточка с новым интервалом и сроком |
+
+Позиция в `entries` содержит `term`, `translation` и массив строк `examples`. Оценка принимает `again`, `hard`, `good` или `easy`. Карточки возвращают `level` от 0 до 5. Передавай текущий `review_count` из показанной пользователю карточки. Ответ можно открыть по желанию перед передачей оценки. [Интервалы и сценарии пополнения](Vocabulary.md).

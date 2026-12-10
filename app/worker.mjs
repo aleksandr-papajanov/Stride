@@ -9,6 +9,8 @@ import { goalsApi, goalsTools } from '../features/nutrition/goals.mjs';
 import { mealTools } from '../features/nutrition/mcp.mjs';
 import { overviewApi, overviewSummaryApi } from '../features/overview/api.mjs';
 import { overviewTools } from '../features/overview/mcp.mjs';
+import { vocabularyApi } from '../features/vocabulary/api.mjs';
+import { vocabularyTools } from '../features/vocabulary/mcp.mjs';
 import { workoutsApi } from '../features/workouts/api.mjs';
 import { workoutsTools } from '../features/workouts/mcp.mjs';
 import { createApi } from '../platform/api.mjs';
@@ -22,8 +24,9 @@ const api = createApi()
   .route('/', overviewApi)
   .route('/', goalsApi)
   .route('/', nutritionApi)
-  .route('/', workoutsApi);
-const dataTools = journalledTools([...overviewTools, ...mealTools, ...catalogTools, ...goalsTools, ...workoutsTools, ...jobsTools]);
+  .route('/', workoutsApi)
+  .route('/', vocabularyApi);
+const dataTools = journalledTools([...overviewTools, ...mealTools, ...catalogTools, ...goalsTools, ...workoutsTools, ...jobsTools, ...vocabularyTools]);
 const handleMcp = mcpRouter([...journalTools, ...dataTools], journalInstructions);
 const assets = __SITE_ASSETS__;
 

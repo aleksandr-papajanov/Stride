@@ -1,0 +1,9 @@
+<div class="form-controls">
+  <label for="vocabulary-deck">Deck</label>
+  <select id="vocabulary-deck" :value="deckId" @change="selectDeck" :disabled="busy">
+    <option value="" disabled>Choose a deck</option>
+    <template x-for="deck in decks" :key="deck.id">
+      <option :value="deck.id" :selected="deck.id === deckId" x-text="deck.name"></option>
+    </template>
+  </select>
+</div>

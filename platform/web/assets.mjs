@@ -12,8 +12,8 @@ export async function buildPageAssets(pages) {
   const assets = {};
   for (const page of pages) {
     const section = page.section ?? page.path;
-    const navigation = sections.map(({ path, title }) =>
-      navLink(path, title, page.path === path ? 'page' : section === path ? 'location' : '')
+    const navigation = sections.map(({ path, title, icon }) =>
+      navLink(path, title, page.path === path ? 'page' : section === path ? 'location' : '', icon)
     ).join('');
     const parent = sections.find(({ path }) => path === section);
     const children = pages.filter((item) => item.section === section && item.inSubmenu);
@@ -33,6 +33,11 @@ import { readFile } from 'node:fs/promises';
 import { brand } from '../brand.mjs';
 
 
-function navLink(path, title, current) {
-  return '<a href="' + path + '"' + (current ? ' aria-current="' + current + '"' : '') + '>' + title + '</a>';
+function navLink(path, title, current, icon) {
+  const active = current ? ' aria-current="' + current + '"' : '';
+  if (!icon) return '<a href="' + path + '"' + active + '>' + title + '</a>';
+
+  return '<a class="primary-nav-icon-link" href="' + path + '" aria-label="' + title + '" title="' + title + '"' + active + '>' +
+    '<span class="material-symbol" aria-hidden="true">' + icon + '</span>' +
+    '<span class="primary-nav-label">' + title + '</span></a>';
 }
